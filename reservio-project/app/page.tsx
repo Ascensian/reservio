@@ -2,36 +2,52 @@
 
 import { useState } from 'react'
 import SearchBar from '@/app/client/components/searchBar'
+import NavBar, { Tab } from '@/app/client/components/navBar'
+import { StoreProvider, useStore } from '@/app/client/components/store'
 import Catalog from '@/app/client/catalogue/catalog'
 import DateModal, { CatalogItem } from '@/app/client/components/dateModal'
+import Reservations from '@/app/client/reservation/reservations'
+import Paiements from '@/app/client/paiement/paiements'
+import Partenaires from '@/app/client/partenaire/partenaires'
+import EspacePartenaire from '@/app/client/partenaire/main'
+import Notifications from '@/app/client/notifications/notifications'
 
-export default function Home () {
+function Screens () {
+  const { createReservation } = useStore()
+  const [tab, setTab] = useState<Tab>('catalogue')
   const [searchQuery, setSearchQuery] = useState('')
-  const [isCatalogOpen, setIsCatalogOpen] = useState(false)
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
 
   const handleConfirmBooking = (item: CatalogItem, date: string) => {
-    // Ici, vous pourrez appeler votre API backend (ex: fetch('/api/reservations', ...))
-    alert(`Réservation envoyée pour "${item.title}" le ${date} !`)
-    setSelectedItem(null) // Ferme la popup
-    setIsCatalogOpen(false) // Ferme le catalogue (optionnel)
+    createReservation(item, date)
+    setSelectedItem(null)
+    setTab('reservations')
   }
 
   return (
-    <main className='flex min-h-screen flex-col items-center bg-gray-50 p-8 pt-20'>
-      <SearchBar
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-        onOpenCatalog={() => setIsCatalogOpen(true)}
-      />
+    <main className='flex min-h-screen flex-col items-center bg-gray-50 p-8 pt-12'>
+      <h1 className='mb-6 text-3xl font-bold tracking-tight text-blue-600'>Reservio</h1>
+      <NavBar active={tab} onChange={setTab} />
 
-      {isCatalogOpen && (
-        <Catalog
-          searchQuery={searchQuery}
-          onClose={() => setIsCatalogOpen(false)}
-          onSelectItem={item => setSelectedItem(item)}
-        />
-      )}
+      <div className='w-full max-w-2xl'>
+        {tab === 'catalogue' && (
+          <>
+            <SearchBar
+              query={searchQuery}
+              onQueryChange={setSearchQuery}
+              onOpenCatalog={() => {}}
+            />
+            <Catalog searchQuery={searchQuery} onSelectItem={setSelectedItem} />
+          </>
+        )}
+        {tab === 'reservations' && (
+          <Reservations onPay={() => setTab('paiement')} />
+        )}
+        {tab === 'paiement' && <Paiements />}
+        {tab === 'partenaires' && <Partenaires />}
+        {tab === 'espace' && <EspacePartenaire />}
+        {tab === 'notifications' && <Notifications />}
+      </div>
 
       {selectedItem && (
         <DateModal
@@ -41,5 +57,13 @@ export default function Home () {
         />
       )}
     </main>
+  )
+}
+
+export default function Home () {
+  return (
+    <StoreProvider>
+      <Screens />
+    </StoreProvider>
   )
 }

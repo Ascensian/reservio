@@ -1,26 +1,22 @@
-// 'use client'
+'use client'
 
 import { CatalogItem } from '@/app/client/components/dateModal'
+import { useStore } from '@/app/client/components/store'
 
 interface CatalogProps {
   searchQuery: string
-  onClose: () => void
+  onClose?: () => void
   onSelectItem: (item: CatalogItem) => void
 }
 
-// Exemple de données (à remplacer par vos données API)
-const ITEMS: CatalogItem[] = [
-  { id: 1, title: 'Salle de réunion A', category: 'Espace' },
-  { id: 2, title: 'Studio Photo', category: 'Équipement' },
-  { id: 3, title: 'Bureau individuel', category: 'Espace' }
-]
 
 export default function Catalog ({
   searchQuery,
   onClose,
   onSelectItem
 }: CatalogProps) {
-  const filteredItems = ITEMS.filter(item =>
+  const { items } = useStore()
+  const filteredItems = items.filter(item =>
     item.title.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
@@ -30,12 +26,14 @@ export default function Catalog ({
         <h2 className='text-lg font-semibold text-gray-800'>
           Catalogue {searchQuery && `— Résultats pour "${searchQuery}"`}
         </h2>
-        <button
-          onClick={onClose}
-          className='text-sm text-gray-500 hover:text-gray-800'
-        >
-          Fermer ✕
-        </button>
+        {onClose && (
+          <button
+            onClick={onClose}
+            className='text-sm text-gray-500 hover:text-gray-800'
+          >
+            Fermer ✕
+          </button>
+        )}
       </div>
 
       {filteredItems.length > 0 ? (
@@ -47,7 +45,9 @@ export default function Catalog ({
             >
               <div>
                 <p className='font-medium text-gray-900'>{item.title}</p>
-                <p className='text-xs text-gray-500'>{item.category}</p>
+                <p className='text-xs text-gray-500'>
+                  {item.category} · {item.price} €
+                </p>
               </div>
               <button
                 type='button'

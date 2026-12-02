@@ -6,6 +6,8 @@ export interface CatalogItem {
   id: number
   title: string
   category: string
+  price: number
+  partnerId: number
 }
 
 interface DateModalProps {
