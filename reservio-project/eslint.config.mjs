@@ -5,6 +5,20 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // Day-5 rule: no module may reach another module's tables or internal classes.
+  // A module imports another only through its public index.ts.
+  {
+    files: ["modules/**/*.ts", "app/**/*.{ts,tsx}"],
+    ignores: ["modules/bootstrap.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["../*/internal", "../../*/internal", "@/modules/*/internal", "../*/adapters/*", "@/modules/*/adapters/*"],
+          message: "Import another module only through its public index (modules/<module>/index.ts).",
+        }],
+      }],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
