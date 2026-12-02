@@ -15,7 +15,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'reservations', label: 'Réservations' },
   { id: 'paiement', label: 'Paiement' },
   { id: 'partenaires', label: 'Partenaires' },
-  { id: 'espace', label: 'Espace partenaire' },
   { id: 'notifications', label: 'Notifications' }
 ]
 

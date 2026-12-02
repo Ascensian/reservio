@@ -8,61 +8,6 @@ const inputCls =
   'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
 const labelCls = 'mb-1 block text-sm font-medium text-gray-700'
 
-function LoginForm () {
-  const { loginPartner } = useStore()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    setError(loginPartner(email, password))
-  }
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className='mx-auto w-full max-w-sm space-y-4 rounded-xl border bg-white p-6 shadow-sm'
-    >
-      <h2 className='text-lg font-semibold text-gray-900'>Espace partenaire</h2>
-      <div>
-        <label htmlFor='partner-email' className={labelCls}>
-          Email
-        </label>
-        <input
-          id='partner-email'
-          type='email'
-          required
-          value={email}
-          onChange={e => setEmail(e.target.value)}
-          placeholder='contact@workspace.fr'
-          className={inputCls}
-        />
-      </div>
-      <div>
-        <label htmlFor='partner-password' className={labelCls}>
-          Mot de passe
-        </label>
-        <input
-          id='partner-password'
-          type='password'
-          required
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-          className={inputCls}
-        />
-      </div>
-      {error && <p className='text-sm text-red-500'>{error}</p>}
-      <button
-        type='submit'
-        className='w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700'
-      >
-        Se connecter
-      </button>
-    </form>
-  )
-}
-
 function OfferForm () {
   const { addItem } = useStore()
   const [title, setTitle] = useState('')
@@ -163,9 +108,9 @@ function OfferForm () {
 }
 
 export default function EspacePartenaire () {
-  const { currentPartner, logoutPartner, items, removeItem } = useStore()
+  const { currentPartner, logout, items, removeItem } = useStore()
 
-  if (!currentPartner) return <LoginForm />
+  if (!currentPartner) return null
 
   const mine = items.filter(i => i.partnerId === currentPartner.id)
 
@@ -179,7 +124,7 @@ export default function EspacePartenaire () {
           </span>
         </p>
         <button
-          onClick={logoutPartner}
+          onClick={logout}
           className='text-xs font-medium text-blue-600 hover:underline'
         >
           Se déconnecter

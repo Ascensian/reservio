@@ -84,7 +84,10 @@ export default function Reservations ({ onPay }: { onPay: () => void }) {
                     const msg = penalty
                       ? `Annuler avec une pénalité de ${penalty} € (séjour dans moins de 48 h) ?`
                       : 'Annuler cette réservation sans frais ?'
-                    if (window.confirm(msg)) cancelReservation(r.id)
+                    if (!window.confirm(msg)) return
+                    cancelReservation(r.id).then(err => {
+                      if (err) window.alert(err)
+                    })
                   }}
                   className='rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50'
                 >

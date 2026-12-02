@@ -10,10 +10,11 @@ import Reservations from '@/app/client/reservation/reservations'
 import Paiements from '@/app/client/paiement/paiements'
 import Partenaires from '@/app/client/partenaire/partenaires'
 import EspacePartenaire from '@/app/client/partenaire/main'
+import LoginScreen from '@/app/client/components/loginScreen'
 import Notifications from '@/app/client/notifications/notifications'
 
 function Screens () {
-  const { createReservation, source, loading } = useStore()
+  const { createReservation, source, loading, currentClient, currentPartner, logout } = useStore()
   const [tab, setTab] = useState<Tab>('catalogue')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
@@ -27,7 +28,15 @@ function Screens () {
   return (
     <main className='flex min-h-screen flex-col items-center bg-gray-50 p-8 pt-12'>
       <h1 className='mb-6 text-3xl font-bold tracking-tight text-blue-600'>Reservio</h1>
-      <NavBar active={tab} onChange={setTab} />
+      {(currentClient || currentPartner) && (
+        <p className='mb-4 flex items-center gap-3 text-xs text-gray-600'>
+          Connecté : {currentClient?.name ?? currentPartner?.name}
+          <button onClick={logout} className='font-medium text-blue-600 hover:underline'>
+            Se déconnecter
+          </button>
+        </p>
+      )}
+      {currentClient && <NavBar active={tab} onChange={setTab} />}
 
       {!loading && source === 'demo' && (
         <p className='mb-4 w-full max-w-2xl rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-800'>
@@ -37,7 +46,9 @@ function Screens () {
       )}
 
       <div className='w-full max-w-2xl'>
-        {tab === 'catalogue' && (
+        {!currentClient && !currentPartner && <LoginScreen />}
+        {!currentClient && currentPartner && <EspacePartenaire />}
+        {currentClient && tab === 'catalogue' && (
           <>
             <SearchBar
               query={searchQuery}
@@ -47,16 +58,15 @@ function Screens () {
             <Catalog searchQuery={searchQuery} onSelectItem={setSelectedItem} />
           </>
         )}
-        {tab === 'reservations' && (
+        {currentClient && tab === 'reservations' && (
           <Reservations onPay={() => setTab('paiement')} />
         )}
-        {tab === 'paiement' && <Paiements />}
-        {tab === 'partenaires' && <Partenaires />}
-        {tab === 'espace' && <EspacePartenaire />}
-        {tab === 'notifications' && <Notifications />}
+        {currentClient && tab === 'paiement' && <Paiements />}
+        {currentClient && tab === 'partenaires' && <Partenaires />}
+        {currentClient && tab === 'notifications' && <Notifications />}
       </div>
 
-      {selectedItem && (
+      {currentClient && selectedItem && (
         <DateModal
           item={selectedItem}
           onClose={() => setSelectedItem(null)}

@@ -49,7 +49,10 @@ export default function Paiements () {
                     {r.total} €
                   </span>
                   <button
-                    onClick={() => pay(r.id)}
+                    onClick={async () => {
+                      const err = await pay(r.id)
+                      if (err) window.alert(err)
+                    }}
                     className='rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700'
                   >
                     Payer

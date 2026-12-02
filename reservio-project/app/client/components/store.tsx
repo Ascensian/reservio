@@ -12,6 +12,12 @@ import {
 import { CatalogItem, nightsBetween } from '@/app/client/components/dateModal'
 import { createClient } from '@/app/utils/supabase/client'
 
+export interface Client {
+  id: string
+  name: string
+  email: string
+}
+
 export interface Partner {
   id: string
   name: string
@@ -69,6 +75,31 @@ export function penaltyFor (r: Reservation, now: number) {
   return Date.parse(r.start) - now > HOURS_48 ? 0 : r.total * 0.5
 }
 
+const EVENT_LABELS: Record<string, string> = {
+  ReservationEnAttentePaiement: 'Réservation créée, en attente de paiement.',
+  ReservationCreee: 'Réservation créée, en attente de paiement.',
+  ReservationConfirmee: 'Réservation confirmée, paiement reçu.',
+  ReservationExpiree: 'Réservation expirée faute de paiement.',
+  ReservationAnnulee: 'Réservation annulée.'
+}
+
+const DEMO_CLIENT: Client = { id: 'c1', name: 'Client démo', email: 'demo@reservio.fr' }
+
+const rpc = (table: 'reservations' | 'nuitees_bloquees') =>
+  createClient().schema('reservation').from(table)
+
+// Liste des nuits (date_debut incluse, date_fin exclue)
+function nightsList (start: string, end: string) {
+  const out: string[] = []
+  const d = new Date(start + 'T00:00:00Z')
+  const stop = new Date(end + 'T00:00:00Z')
+  while (d < stop) {
+    out.push(d.toISOString().slice(0, 10))
+    d.setUTCDate(d.getUTCDate() + 1)
+  }
+  return out
+}
+
 const DEMO_PARTNERS: Partner[] = [
   { id: 'p1', name: 'WorkSpace Paris', email: 'contact@workspace.fr' },
   { id: 'p2', name: 'PhotoPro', email: 'hello@photopro.fr' }
@@ -87,6 +118,7 @@ interface OffreRow {
   titre: string
   ville: string
   prix_nuit_ou_unite: number | string
+  actif: boolean
 }
 
 interface CompteRow {
@@ -97,6 +129,7 @@ interface CompteRow {
 
 interface CatalogueData {
   items: CatalogItem[]
+  allItems: CatalogItem[]
   partners: Partner[] | null
 }
 
@@ -105,22 +138,25 @@ async function fetchCatalogue (): Promise<CatalogueData | null> {
   try {
     const supabase = createClient()
     const [offres, comptes] = await Promise.all([
-      supabase.schema('catalogue').from('offres').select('*').eq('actif', true),
+      supabase.schema('catalogue').from('offres').select('*'),
       supabase
         .schema('partenaires')
         .from('comptes')
         .select('id, raison_sociale, email_contact')
     ])
     if (offres.error) return null
+    const rows = offres.data as OffreRow[]
+    const toItem = (o: OffreRow): CatalogItem => ({
+      id: o.id,
+      title: o.titre,
+      type: o.type_offre,
+      city: o.ville,
+      price: Number(o.prix_nuit_ou_unite),
+      partnerId: o.partenaire_id
+    })
     return {
-      items: (offres.data as OffreRow[]).map(o => ({
-        id: o.id,
-        title: o.titre,
-        type: o.type_offre,
-        city: o.ville,
-        price: Number(o.prix_nuit_ou_unite),
-        partnerId: o.partenaire_id
-      })),
+      items: rows.filter(o => o.actif).map(toItem),
+      allItems: rows.map(toItem),
       partners: comptes.error
         ? null
         : (comptes.data as CompteRow[]).map(c => ({
@@ -134,7 +170,96 @@ async function fetchCatalogue (): Promise<CatalogueData | null> {
   }
 }
 
+interface ClientData {
+  clients: Client[]
+  reservations: Reservation[]
+  payments: Payment[]
+  notifications: AppNotification[]
+}
+
+// Lecture des données du client courant (réservations, paiements, notifications)
+async function fetchClientData (
+  clientId: string | null,
+  offers: Map<string, CatalogItem>
+): Promise<ClientData | null> {
+  try {
+    const sb = createClient()
+    const clientsRes = await sb
+      .schema('clients')
+      .from('utilisateurs')
+      .select('id, nom, email')
+      .order('nom')
+    if (clientsRes.error) return null
+    const clients = (clientsRes.data as { id: string, nom: string, email: string }[]).map(
+      c => ({ id: c.id, name: c.nom, email: c.email })
+    )
+    if (!clientId) return { clients, reservations: [], payments: [], notifications: [] }
+
+    const [resRes, notifRes] = await Promise.all([
+      sb.schema('reservation').from('reservations').select('*').eq('client_id', clientId).order('cree_le', { ascending: false }),
+      sb.schema('notifications').from('historique_envois').select('*').eq('destinataire_id', clientId).order('cree_le', { ascending: false })
+    ])
+    if (resRes.error || notifRes.error) return null
+
+    const resRows = resRes.data as {
+      id: string, offre_id: string, date_debut: string, date_fin: string,
+      montant_total: number | string, statut: ReservationStatus,
+      expire_le: string, penalite_annulation: number | string | null
+    }[]
+    const ids = resRows.map(r => r.id)
+    const txRes = ids.length
+      ? await sb.schema('paiement').from('transactions').select('*').in('reservation_id', ids).order('cree_le', { ascending: false })
+      : { data: [], error: null }
+    if (txRes.error) return null
+
+    return {
+      clients,
+      reservations: resRows.map(r => ({
+        id: r.id,
+        item: offers.get(r.offre_id) ?? {
+          id: r.offre_id, title: 'Offre indisponible', type: 'HEBERGEMENT', city: '', price: 0, partnerId: ''
+        },
+        start: r.date_debut,
+        end: r.date_fin,
+        total: Number(r.montant_total),
+        status: r.statut,
+        expiresAt: Date.parse(r.expire_le),
+        penalty: Number(r.penalite_annulation ?? 0)
+      })),
+      payments: (txRes.data as {
+        id: string, reservation_id: string, montant: number | string,
+        statut: PaymentStatus, cree_le: string
+      }[]).map(t => ({
+        id: t.id,
+        reservationId: t.reservation_id,
+        amount: Number(t.montant),
+        status: t.statut,
+        date: new Date(t.cree_le).toLocaleString('fr-FR')
+      })),
+      notifications: (notifRes.data as {
+        id: string, canal: 'EMAIL' | 'SMS', evenement_source: string,
+        statut_envoi: string, cree_le: string
+      }[]).map(n => ({
+        id: n.id,
+        canal: n.canal,
+        evenement: n.evenement_source,
+        message: EVENT_LABELS[n.evenement_source] ?? n.evenement_source,
+        statut: n.statut_envoi,
+        read: false,
+        date: new Date(n.cree_le).toLocaleString('fr-FR')
+      }))
+    }
+  } catch {
+    return null
+  }
+}
+
 interface Store {
+  clients: Client[]
+  currentClient: Client | null
+  loginClient: (email: string, password: string) => string | null
+  registerClient: (name: string, email: string, phone: string) => Promise<string | null>
+  logout: () => void
   source: 'supabase' | 'demo'
   loading: boolean
   items: CatalogItem[]
@@ -148,9 +273,9 @@ interface Store {
   payments: Payment[]
   notifications: AppNotification[]
   unreadCount: number
-  createReservation: (item: CatalogItem, start: string, end: string) => void
-  cancelReservation: (id: string) => void
-  pay: (reservationId: string) => void
+  createReservation: (item: CatalogItem, start: string, end: string) => Promise<string | null>
+  cancelReservation: (id: string) => Promise<string | null>
+  pay: (reservationId: string) => Promise<string | null>
   markRead: (id: string) => void
   markAllRead: () => void
 }
@@ -174,11 +299,19 @@ export function StoreProvider ({ children }: { children: ReactNode }) {
   const [currentPartner, setCurrentPartner] = useState<Partner | null>(null)
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
-  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [rawNotifications, setNotifications] = useState<AppNotification[]>([])
+  const [readIds, setReadIds] = useState<Set<string>>(new Set())
+  const [clients, setClients] = useState<Client[]>([DEMO_CLIENT])
+  const [clientId, setClientId] = useState<string | null>(null)
+  const [allItems, setAllItems] = useState<CatalogItem[]>([])
+
+  const currentClient = clients.find(c => c.id === clientId) ?? null
+  const offers = useMemo(() => new Map(allItems.map(i => [i.id, i])), [allItems])
 
   const applyCatalogue = useCallback((data: CatalogueData | null) => {
     if (data) {
       setItems(data.items)
+      setAllItems(data.allItems)
       if (data.partners) setPartners(data.partners)
     }
     setSource(data ? 'supabase' : 'demo')
@@ -200,15 +333,104 @@ export function StoreProvider ({ children }: { children: ReactNode }) {
     }
   }, [applyCatalogue])
 
+  const applyClientData = useCallback((data: ClientData | null, initial: boolean) => {
+    if (!data) return
+    setClients(data.clients.length ? data.clients : [DEMO_CLIENT])
+    setReservations(data.reservations)
+    setPayments(data.payments)
+    setNotifications(data.notifications)
+    // L'historique existant est considéré comme déjà lu ; seules les nouveautés sont « non lues »
+    if (initial) setReadIds(new Set(data.notifications.map(n => n.id)))
+  }, [])
+
+  const refreshClient = useCallback(
+    async () =>
+      applyClientData(await fetchClientData(clientId, offers), false),
+    [applyClientData, clientId, offers]
+  )
+
+  useEffect(() => {
+    if (source !== 'supabase') return
+    let active = true
+    fetchClientData(clientId, offers).then(data => {
+      if (active) applyClientData(data, true)
+    })
+    return () => {
+      active = false
+    }
+  }, [source, clientId, offers, applyClientData])
+
+  // Connexion simulée : le client est retrouvé par son email (pas d'auth Supabase sur clients.utilisateurs)
+  const loginClient = useCallback(
+    (email: string, password: string) => {
+      const client = clients.find(
+        c => c.email.toLowerCase() === email.trim().toLowerCase()
+      )
+      if (!client || !password) return 'Email ou mot de passe incorrect.'
+      setClientId(client.id)
+      return null
+    },
+    [clients]
+  )
+
+  const registerClient = useCallback(
+    async (name: string, email: string, phone: string) => {
+      const client: Client = { id: uid(), name, email }
+      if (source === 'supabase') {
+        const { data, error } = await createClient()
+          .schema('clients')
+          .from('utilisateurs')
+          .insert({ nom: name, email, telephone: phone || null })
+          .select('id')
+          .single()
+        if (error) {
+          return error.code === '23505'
+            ? 'Un compte existe déjà avec cet email.'
+            : error.message
+        }
+        client.id = (data as { id: string }).id
+      }
+      setClients(prev => [...prev, client])
+      setClientId(client.id)
+      return null
+    },
+    [source]
+  )
+
+  const logout = useCallback(() => {
+    setClientId(null)
+    setCurrentPartner(null)
+    setReservations([])
+    setPayments([])
+    setNotifications([])
+  }, [])
+
   // Équivalent du listener d'événement : une action métier émet une notification
+  // (insérée dans notifications.historique_envois quand Supabase est disponible)
   const notify = useCallback(
-    (evenement: string, message: string, canal: 'EMAIL' | 'SMS' = 'EMAIL') => {
+    async (evenement: string, canal: 'EMAIL' | 'SMS' = 'EMAIL') => {
+      if (source === 'supabase') {
+        if (!clientId) return
+        await createClient()
+          .schema('notifications')
+          .from('historique_envois')
+          .insert({ destinataire_id: clientId, canal, evenement_source: evenement })
+        return
+      }
       setNotifications(prev => [
-        { id: uid(), canal, evenement, message, statut: 'ENVOYE', read: false, date: now() },
+        {
+          id: uid(), canal, evenement, message: EVENT_LABELS[evenement] ?? evenement,
+          statut: 'ENVOYE', read: false, date: now()
+        },
         ...prev
       ])
     },
-    []
+    [source, clientId]
+  )
+
+  const notifications = useMemo(
+    () => rawNotifications.map(n => ({ ...n, read: n.read || readIds.has(n.id) })),
+    [rawNotifications, readIds]
   )
 
   // Connexion simulée : aucun lien d'authentification n'existe encore sur partenaires.comptes
@@ -261,79 +483,135 @@ export function StoreProvider ({ children }: { children: ReactNode }) {
   )
 
   const createReservation = useCallback(
-    (item: CatalogItem, start: string, end: string) => {
+    async (item: CatalogItem, start: string, end: string) => {
       const nights = nightsBetween(start, end)
-      if (nights <= 0) return
+      if (!clientId) return 'Veuillez vous connecter.'
+      if (nights <= 0) return 'Les dates sont invalides.'
       // R3 : le prix est figé au moment de la demande
+      const total = nights * item.price
+
+      if (source === 'supabase') {
+        const created = await rpc('reservations')
+          .insert({
+            client_id: clientId,
+            offre_id: item.id,
+            date_debut: start,
+            date_fin: end,
+            prix_unitaire_fige: item.price,
+            montant_total: total
+          })
+          .select('id')
+          .single()
+        if (created.error) return created.error.message
+        const id = (created.data as { id: string }).id
+        // R1 : la contrainte d'unicité (offre, nuit) refuse une double réservation
+        const locks = await rpc('nuitees_bloquees').insert(
+          nightsList(start, end).map(d => ({ offre_id: item.id, date_nuit: d, reservation_id: id }))
+        )
+        if (locks.error) {
+          await rpc('reservations').delete().eq('id', id)
+          return 'Ces dates ne sont plus disponibles pour cette offre.'
+        }
+        await notify('ReservationEnAttentePaiement')
+        await refreshClient()
+        return null
+      }
+
       setReservations(prev => [
         {
-          id: uid(),
-          item,
-          start,
-          end,
-          total: nights * item.price,
-          status: 'EN_ATTENTE',
-          expiresAt: Date.now() + EXPIRY_MS,
-          penalty: 0
+          id: uid(), item, start, end, total,
+          status: 'EN_ATTENTE', expiresAt: Date.now() + EXPIRY_MS, penalty: 0
         },
         ...prev
       ])
-      notify('ReservationCreee', `Réservation de « ${item.title} » du ${start} au ${end} créée.`)
+      await notify('ReservationEnAttentePaiement')
+      return null
     },
-    [notify]
+    [source, clientId, notify, refreshClient]
   )
 
   const cancelReservation = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const target = reservations.find(r => r.id === id)
-      if (!target || effectiveStatus(target, Date.now()) === 'ANNULEE') return
+      if (!target || effectiveStatus(target, Date.now()) === 'ANNULEE') return null
       const penalty = penaltyFor(target, Date.now())
+
+      if (source === 'supabase') {
+        const upd = await rpc('reservations')
+          .update({
+            statut: 'ANNULEE',
+            annulee_le: new Date().toISOString(),
+            penalite_annulation: penalty
+          })
+          .eq('id', id)
+        if (upd.error) return upd.error.message
+        await rpc('nuitees_bloquees').delete().eq('reservation_id', id)
+        await notify('ReservationAnnulee')
+        await refreshClient()
+        return null
+      }
+
       setReservations(prev =>
         prev.map(r => (r.id === id ? { ...r, status: 'ANNULEE', penalty } : r))
       )
-      notify(
-        'ReservationAnnulee',
-        `Réservation de « ${target.item.title} » annulée${penalty ? ` (pénalité ${penalty} €)` : ''}.`
-      )
+      await notify('ReservationAnnulee')
+      return null
     },
-    [reservations, notify]
+    [reservations, source, notify, refreshClient]
   )
 
   const pay = useCallback(
-    (reservationId: string) => {
+    async (reservationId: string) => {
       const target = reservations.find(r => r.id === reservationId)
-      if (!target || effectiveStatus(target, Date.now()) !== 'EN_ATTENTE') return
+      if (!target || effectiveStatus(target, Date.now()) !== 'EN_ATTENTE') {
+        return 'Cette réservation ne peut plus être payée.'
+      }
+
+      if (source === 'supabase') {
+        const sb = createClient()
+        // R6 : seule une référence du prestataire est stockée, jamais de numéro de carte
+        const tx = await sb.schema('paiement').from('transactions').insert({
+          reservation_id: reservationId,
+          montant: target.total,
+          statut: 'SUCCES',
+          reference_externe_psp: `poc_${uid()}`
+        })
+        if (tx.error) return tx.error.message
+        const upd = await rpc('reservations').update({ statut: 'CONFIRMEE' }).eq('id', reservationId)
+        if (upd.error) return upd.error.message
+        await notify('ReservationConfirmee')
+        await refreshClient()
+        return null
+      }
+
       setPayments(prev => [
-        {
-          id: uid(),
-          reservationId,
-          amount: target.total,
-          status: 'SUCCES',
-          date: now()
-        },
+        { id: uid(), reservationId, amount: target.total, status: 'SUCCES', date: now() },
         ...prev
       ])
       setReservations(prev =>
         prev.map(r => (r.id === reservationId ? { ...r, status: 'CONFIRMEE' } : r))
       )
-      notify(
-        'ReservationConfirmee',
-        `Paiement de ${target.total} € reçu pour « ${target.item.title} ».`
-      )
+      await notify('ReservationConfirmee')
+      return null
     },
-    [reservations, notify]
+    [reservations, source, notify, refreshClient]
   )
 
   const markRead = useCallback((id: string) => {
-    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)))
+    setReadIds(prev => new Set(prev).add(id))
   }, [])
 
   const markAllRead = useCallback(() => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })))
-  }, [])
+    setReadIds(new Set(rawNotifications.map(n => n.id)))
+  }, [rawNotifications])
 
   const value = useMemo<Store>(
     () => ({
+      clients,
+      currentClient,
+      loginClient,
+      registerClient,
+      logout,
       source,
       loading,
       items,
@@ -354,6 +632,11 @@ export function StoreProvider ({ children }: { children: ReactNode }) {
       markAllRead
     }),
     [
+      clients,
+      currentClient,
+      loginClient,
+      registerClient,
+      logout,
       source,
       loading,
       items,
