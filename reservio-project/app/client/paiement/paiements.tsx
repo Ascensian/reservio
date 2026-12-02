@@ -1,10 +1,29 @@
 'use client'
 
-import { useStore } from '@/app/client/components/store'
+import { useEffect, useState } from 'react'
+import {
+  effectiveStatus,
+  PaymentStatus,
+  useStore
+} from '@/app/client/components/store'
+
+const PAYMENT_LABELS: Record<PaymentStatus, string> = {
+  EN_COURS: 'En cours',
+  SUCCES: 'Payé',
+  ECHEC: 'Échec',
+  REMBOURSE: 'Remboursé'
+}
 
 export default function Paiements () {
   const { reservations, payments, pay } = useStore()
-  const toPay = reservations.filter(r => !r.paid && r.status !== 'annulee')
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+
+  const toPay = reservations.filter(r => effectiveStatus(r, now) === 'EN_ATTENTE')
 
   return (
     <div className='space-y-8'>
@@ -21,11 +40,13 @@ export default function Paiements () {
               >
                 <div>
                   <p className='font-medium text-gray-900'>{r.item.title}</p>
-                  <p className='text-xs text-gray-500'>{r.date}</p>
+                  <p className='text-xs text-gray-500'>
+                    du {r.start} au {r.end}
+                  </p>
                 </div>
                 <div className='flex items-center gap-3'>
                   <span className='text-sm font-semibold text-gray-900'>
-                    {r.item.price} €
+                    {r.total} €
                   </span>
                   <button
                     onClick={() => pay(r.id)}
@@ -58,7 +79,7 @@ export default function Paiements () {
                     <span className='ml-2 text-xs text-gray-500'>{p.date}</span>
                   </span>
                   <span className='font-medium text-green-700'>
-                    {p.amount} € · Payé
+                    {p.amount} € · {PAYMENT_LABELS[p.status]}
                   </span>
                 </li>
               )

@@ -1,7 +1,5 @@
 'use client'
 
-import { createClient } from '@/app/utils/supabase/server'
-import { cookies } from 'next/headers'
 import { useState } from 'react'
 import SearchBar from '@/app/client/components/searchBar'
 import NavBar, { Tab } from '@/app/client/components/navBar'
@@ -13,32 +11,30 @@ import Paiements from '@/app/client/paiement/paiements'
 import Partenaires from '@/app/client/partenaire/partenaires'
 import EspacePartenaire from '@/app/client/partenaire/main'
 import Notifications from '@/app/client/notifications/notifications'
-export const instant = false
 
-
-
-
-async function Screens ()  {
-  const { createReservation } = useStore()
+function Screens () {
+  const { createReservation, source, loading } = useStore()
   const [tab, setTab] = useState<Tab>('catalogue')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
 
-  const handleConfirmBooking = (item: CatalogItem, date: string) => {
-    createReservation(item, date)
+  const handleConfirmBooking = (item: CatalogItem, start: string, end: string) => {
+    createReservation(item, start, end)
     setSelectedItem(null)
     setTab('reservations')
   }
-
-    const cookieStore = await cookies()
-  const supabase = createClient(cookieStore)
-
-  const { data: todos } = await supabase.from('todos').select()
 
   return (
     <main className='flex min-h-screen flex-col items-center bg-gray-50 p-8 pt-12'>
       <h1 className='mb-6 text-3xl font-bold tracking-tight text-blue-600'>Reservio</h1>
       <NavBar active={tab} onChange={setTab} />
+
+      {!loading && source === 'demo' && (
+        <p className='mb-4 w-full max-w-2xl rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-800'>
+          Mode démo : Supabase n’est pas joignable (schémas non exposés), les
+          données affichées sont fictives.
+        </p>
+      )}
 
       <div className='w-full max-w-2xl'>
         {tab === 'catalogue' && (

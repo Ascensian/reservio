@@ -36,7 +36,9 @@ export default function Notifications () {
             }`}
           >
             <p>{n.message}</p>
-            <p className='mt-1 text-xs text-gray-500'>{n.date}</p>
+            <p className='mt-1 text-xs text-gray-500'>
+              {n.date} · {n.canal} · {n.evenement} · {n.statut}
+            </p>
           </li>
         ))}
       </ul>

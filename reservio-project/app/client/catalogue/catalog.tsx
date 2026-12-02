@@ -1,6 +1,6 @@
 'use client'
 
-import { CatalogItem } from '@/app/client/components/dateModal'
+import { CatalogItem, TYPE_LABELS } from '@/app/client/components/dateModal'
 import { useStore } from '@/app/client/components/store'
 
 interface CatalogProps {
@@ -9,15 +9,19 @@ interface CatalogProps {
   onSelectItem: (item: CatalogItem) => void
 }
 
-
 export default function Catalog ({
   searchQuery,
   onClose,
   onSelectItem
 }: CatalogProps) {
-  const { items } = useStore()
+  const { items, loading } = useStore()
+  const q = searchQuery.toLowerCase()
+  // La recherche porte sur le titre, la ville et le type
   const filteredItems = items.filter(item =>
-    item.title.toLowerCase().includes(searchQuery.toLowerCase())
+    [item.title, item.city, TYPE_LABELS[item.type]]
+      .join(' ')
+      .toLowerCase()
+      .includes(q)
   )
 
   return (
@@ -36,7 +40,9 @@ export default function Catalog ({
         )}
       </div>
 
-      {filteredItems.length > 0 ? (
+      {loading ? (
+        <p className='py-4 text-center text-sm text-gray-500'>Chargement…</p>
+      ) : filteredItems.length > 0 ? (
         <ul className='space-y-3'>
           {filteredItems.map(item => (
             <li
@@ -46,7 +52,8 @@ export default function Catalog ({
               <div>
                 <p className='font-medium text-gray-900'>{item.title}</p>
                 <p className='text-xs text-gray-500'>
-                  {item.category} · {item.price} €
+                  {TYPE_LABELS[item.type]} · {item.city} · {item.price} €
+                  {item.type === 'HEBERGEMENT' ? ' / nuit' : ' / unité'}
                 </p>
               </div>
               <button
@@ -54,7 +61,7 @@ export default function Catalog ({
                 onClick={() => onSelectItem(item)}
                 className='rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700'
               >
-                Sélectionner
+                Réserver
               </button>
             </li>
           ))}

@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react'
 import { useStore } from '@/app/client/components/store'
+import { OfferType, TYPE_LABELS } from '@/app/client/components/dateModal'
 
 const inputCls =
   'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
@@ -65,14 +66,25 @@ function LoginForm () {
 function OfferForm () {
   const { addItem } = useStore()
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState('Espace')
+  const [type, setType] = useState<OfferType>('HEBERGEMENT')
+  const [city, setCity] = useState('')
   const [price, setPrice] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    addItem({ title: title.trim(), category, price: Number(price) })
-    setTitle('')
-    setPrice('')
+    const err = await addItem({
+      title: title.trim(),
+      type,
+      city: city.trim(),
+      price: Number(price)
+    })
+    setError(err)
+    if (!err) {
+      setTitle('')
+      setCity('')
+      setPrice('')
+    }
   }
 
   return (
@@ -95,21 +107,32 @@ function OfferForm () {
           className={inputCls}
         />
       </div>
-      <div className='grid grid-cols-2 gap-4'>
+      <div className='grid grid-cols-3 gap-4'>
         <div>
-          <label htmlFor='offer-category' className={labelCls}>
-            Catégorie
+          <label htmlFor='offer-type' className={labelCls}>
+            Type
           </label>
           <select
-            id='offer-category'
-            value={category}
-            onChange={e => setCategory(e.target.value)}
+            id='offer-type'
+            value={type}
+            onChange={e => setType(e.target.value as OfferType)}
             className={inputCls}
           >
-            <option>Espace</option>
-            <option>Équipement</option>
-            <option>Service</option>
+            <option value='HEBERGEMENT'>{TYPE_LABELS.HEBERGEMENT}</option>
+            <option value='ACTIVITE'>{TYPE_LABELS.ACTIVITE}</option>
           </select>
+        </div>
+        <div>
+          <label htmlFor='offer-city' className={labelCls}>
+            Ville
+          </label>
+          <input
+            id='offer-city'
+            required
+            value={city}
+            onChange={e => setCity(e.target.value)}
+            className={inputCls}
+          />
         </div>
         <div>
           <label htmlFor='offer-price' className={labelCls}>
@@ -119,7 +142,7 @@ function OfferForm () {
             id='offer-price'
             type='number'
             min='0'
-            step='1'
+            step='0.01'
             required
             value={price}
             onChange={e => setPrice(e.target.value)}
@@ -127,9 +150,10 @@ function OfferForm () {
           />
         </div>
       </div>
+      {error && <p className='text-sm text-red-500'>{error}</p>}
       <button
         type='submit'
-        disabled={!title.trim() || price === ''}
+        disabled={!title.trim() || !city.trim() || price === ''}
         className='rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300'
       >
         Publier
@@ -180,7 +204,7 @@ export default function EspacePartenaire () {
                 <span className='text-gray-900'>
                   {i.title}
                   <span className='ml-2 text-xs text-gray-500'>
-                    {i.category} · {i.price} €
+                    {TYPE_LABELS[i.type]} · {i.city} · {i.price} €
                   </span>
                 </span>
                 <button
