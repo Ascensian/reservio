@@ -1,6 +1,6 @@
 # Réservio V1 : spécifications
 
-Plateforme de réservation de séjours : hébergements et activités. Le backend est une application **Next.js** qui expose une **API REST** ; le front est une application **Vue** développée séparément (voir `docs/API.md`). Les données sont stockées dans **Supabase (PostgreSQL)**.
+Plateforme de réservation de séjours : hébergements et activités. Le backend est une application **Next.js** qui expose une **API REST** ; le front responsive (React, dossier `app/client`) est dans le même projet et passe uniquement par cette API (voir `docs/API.md`). Les données sont stockées dans **Supabase (PostgreSQL)**.
 
 L'architecture suit la **vue logique C4 niveau 3** : six modules dans une seule application (monolithe modulaire).
 
@@ -79,5 +79,5 @@ EN_ATTENTE ──paiement réussi──▶ CONFIRMEE ──annulation──▶ A
 ## 5. Limites connues de la V1
 - Les événements sont traités **en mémoire, dans la même requête** : si le serveur s'arrête entre la confirmation et la planification du reversement, celui-ci est perdu. Évolution prévue : table *outbox*.
 - Si la base reste injoignable après un paiement et que le client ne relance jamais, la réservation expire sans remboursement automatique. Évolution prévue : tâche de rapprochement.
-- Pas d'authentification : n'importe quel appelant peut agir pour n'importe quel `clientId`.
+- Pas d'authentification (connexion de démonstration par email, sans mot de passe) : n'importe quel appelant peut agir pour n'importe quel `clientId`.
 - Le statut `REMBOURSE` couvre aussi les remboursements partiels (le schéma n'a pas de statut dédié).

@@ -20,6 +20,9 @@ export const utilisateursRepo = {
   async parId(id: string) {
     return verifier<UtilisateurRow | null>(await utilisateurs().select().eq("id", id).maybeSingle());
   },
+  async parEmail(email: string) {
+    return verifier<UtilisateurRow | null>(await utilisateurs().select().eq("email", email).maybeSingle());
+  },
   async enregistrerSejour(clientId: string, dateFin: string) {
     verifier(await db("clients").rpc("enregistrer_sejour", { p_client_id: clientId, p_date_fin: dateFin }));
   },

@@ -19,6 +19,9 @@ export const comptesRepo = {
   async parId(id: string) {
     return verifier<CompteRow | null>(await comptes().select().eq("id", id).maybeSingle());
   },
+  async parEmail(email: string) {
+    return verifier<CompteRow | null>(await comptes().select().eq("email_contact", email).maybeSingle());
+  },
   async lister() {
     return verifier<CompteRow[]>(await comptes().select().order("raison_sociale"));
   },

@@ -39,6 +39,12 @@ export async function lireClient(clientId: string): Promise<Client | null> {
   return r ? versClient(r) : null;
 }
 
+/** Demo login (V1 has no authentication). Emails are stored in lower case. */
+export async function trouverClientParEmail(email: string): Promise<Client | null> {
+  const r = await utilisateursRepo.parEmail(email.trim().toLowerCase());
+  return r ? versClient(r) : null;
+}
+
 /** R7: anonymises clients inactive for 3 years. Returns the number of clients purged. */
 export const purgerClientsInactifs = () => utilisateursRepo.purger();
 

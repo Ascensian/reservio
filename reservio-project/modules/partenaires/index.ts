@@ -50,6 +50,12 @@ export async function lirePartenaire(id: string): Promise<Partenaire | null> {
   return r ? versPartenaire(r) : null;
 }
 
+/** Demo login (V1 has no authentication). Emails are stored in lower case. */
+export async function trouverPartenaireParEmail(email: string): Promise<Partenaire | null> {
+  const r = await comptesRepo.parEmail(email.trim().toLowerCase());
+  return r ? versPartenaire(r) : null;
+}
+
 export async function listerPartenaires(): Promise<Partenaire[]> {
   return (await comptesRepo.lister()).map(versPartenaire);
 }

@@ -1,4 +1,4 @@
-# Réservio : API REST (pour le front Vue)
+# Réservio : API REST
 
 Base URL en développement : `http://localhost:3000/api`. JSON en entrée et en sortie.
 CORS : l'origine du front doit figurer dans `CORS_ORIGINS` (par défaut `http://localhost:5173`, le port de Vite).
@@ -31,6 +31,13 @@ POST /reservations/{id}/annulation → statut ANNULEE (pénalité 0 % > 48 h ava
 Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester le cas 402.
 
 ## Endpoints
+
+### Connexion de démonstration
+| Méthode | URL | Corps | Réponse |
+|---|---|---|---|
+| POST | `/connexion` | `{ role: "client" \| "partenaire", email }` | `{ role, id, nom, email }`, ou 404 `COMPTE_INTROUVABLE` |
+
+**Ce n'est pas une authentification** : aucun mot de passe n'est vérifié. À remplacer par Supabase Auth avant toute mise en production.
 
 ### Catalogue
 | Méthode | URL | Corps | Réponse |
