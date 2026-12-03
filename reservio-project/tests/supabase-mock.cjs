@@ -31,6 +31,15 @@ globalThis.fetch = async (input, init = {}) => {
     return match ? json(match.user) : json({ code: "bad_jwt", msg: "Invalid token" }, 401);
   }
   if (url.pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
+  if (url.pathname === "/rest/v1/offres") {
+    const offres = [
+      { id: "11111111-1111-4111-8111-111111111111", partenaire_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", titre: "Visite", ville: "Paris", type_offre: "ACTIVITE", prix_nuit_ou_unite: 20, actif: true, mis_a_jour_le: "2026-01-01T00:00:00Z" },
+      { id: "22222222-2222-4222-8222-222222222222", partenaire_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", titre: "Chalet", ville: "Lyon", type_offre: "HEBERGEMENT", prix_nuit_ou_unite: 100, actif: true, mis_a_jour_le: "2026-01-01T00:00:00Z" },
+    ];
+    const ville = url.searchParams.get("ville")?.replace(/^ilike\.%|%$/g, "").toLowerCase();
+    const type = url.searchParams.get("type_offre")?.replace(/^eq\./, "");
+    return json(offres.filter((o) => (!ville || o.ville.toLowerCase().includes(ville)) && (!type || o.type_offre === type)));
+  }
   if (url.pathname === "/rest/v1/utilisateurs" || url.pathname === "/rest/v1/comptes") {
     const table = url.pathname.endsWith("/comptes") ? "partenaire" : "client";
     if (method === "POST") {

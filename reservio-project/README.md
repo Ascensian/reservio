@@ -1,5 +1,13 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Passerelle API
+
+Le proxy Next.js est le point d'entrée de l'API sur `/api/*`. Il traite les
+requêtes avant les routes métier, applique CORS et ajoute `X-Request-Id` aux
+réponses ; les anciens chemins `/server/api/*` ne sont plus exposés. L'authentification et l'autorisation restent
+vérifiées dans les routes. Cette passerelle intégrée ne limite pas le débit et
+ne remplace pas un service de gateway dédié. Voir `docs/API.md`.
+
 ## Authentification Supabase
 
 Configurer `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et

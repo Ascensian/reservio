@@ -20,6 +20,7 @@ before(async () => {
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
       SUPABASE_PUBLISHABLE_KEY: "test-key",
       SUPABASE_SECRET_KEY: "test-key",
+      CORS_ORIGINS: "http://localhost:5173",
     },
     stdio: "ignore",
   });
@@ -47,17 +48,48 @@ after(async () => {
 
 const id = "00000000-0000-4000-8000-000000000001";
 
-test("les données privées sont inaccessibles sans session, y compris via le chemin interne", async () => {
+test("les données privées sont inaccessibles sans session", async () => {
   const paths = [
     `/api/clients/${id}`, `/api/clients/${id}/reservations`, `/api/clients/${id}/notifications`,
     `/api/partenaires/${id}`, `/api/partenaires/${id}/offres`, `/api/partenaires/${id}/reversements`,
-    `/api/reservations/${id}`, `/server/api/clients/${id}`,
+    `/api/reservations/${id}`,
   ];
   for (const path of paths) {
     const response = await fetch(base + path);
     assert.equal(response.status, 401, path);
   }
   assert.equal(await (await fetch(`${base}/api/session`)).json(), null);
+});
+
+test("la passerelle route les requêtes et bloque l'accès direct aux routes internes", async () => {
+  const res = await fetch(`${base}/api/offres?ville=Paris&type=ACTIVITE`, { headers: { "X-Request-Id": "client-id" } });
+  assert.equal(res.status, 200);
+  const offres = await res.json();
+  assert.equal(offres.length, 1);
+  assert.equal(offres[0].titre, "Visite");
+  assert.match(res.headers.get("x-request-id"), /^[0-9a-f-]{36}$/i);
+  assert.notEqual(res.headers.get("x-request-id"), "client-id");
+  for (const path of ["/server/api/session", "/server/api/offres", `/server/api/clients/${id}`]) {
+    assert.equal((await fetch(base + path)).status, 404, path);
+  }
+});
+
+test("la passerelle applique CORS sans autoriser d'origine étrangère", async () => {
+  const preflight = await fetch(`${base}/api/session`, {
+    method: "OPTIONS",
+    headers: { Origin: "http://localhost:5173", "Access-Control-Request-Method": "GET" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "http://localhost:5173");
+  assert.equal(preflight.headers.get("access-control-allow-credentials"), "true");
+  assert.match(preflight.headers.get("vary"), /origin/i);
+  assert.match(preflight.headers.get("access-control-expose-headers"), /x-request-id/i);
+  const protectedResponse = await fetch(`${base}/api/clients/${id}`, { headers: { Origin: "http://localhost:5173" } });
+  assert.equal(protectedResponse.status, 401);
+  assert.equal(protectedResponse.headers.get("access-control-allow-origin"), "http://localhost:5173");
+  assert.equal(protectedResponse.headers.get("access-control-allow-credentials"), "true");
+  const foreign = await fetch(`${base}/api/session`, { headers: { Origin: "https://attacker.example" } });
+  assert.equal(foreign.headers.get("access-control-allow-origin"), null);
 });
 
 test("les modifications refusent les origines étrangères et les sessions absentes", async () => {

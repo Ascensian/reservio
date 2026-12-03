@@ -8,7 +8,7 @@ import { exigerOrigine, exigerReservation } from "../../../_lib/auth";
  * Step 2: 200 { reservation, paiement: { statut: "SUCCES", transactionId } } when paid,
  *         402 { reservation, paiement: { statut: "ECHEC", motif } } when refused (retry allowed until expireLe).
  */
-export async function POST(req: NextRequest, ctx: RouteContext<"/server/api/reservations/[id]/paiement">) {
+export async function POST(req: NextRequest, ctx: RouteContext<"/api/reservations/[id]/paiement">) {
   const { id } = await ctx.params;
   let refuse = false;
   const res = await repondre(async () => {

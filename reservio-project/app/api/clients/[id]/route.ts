@@ -4,7 +4,7 @@ import { introuvable, repondre } from "../../_lib/http";
 import { exigerCompte } from "../../_lib/auth";
 
 /** GET /api/clients/{id} */
-export async function GET(_req: NextRequest, ctx: RouteContext<"/server/api/clients/[id]">) {
+export async function GET(_req: NextRequest, ctx: RouteContext<"/api/clients/[id]">) {
   return repondre(async () => {
     const { id } = await ctx.params;
     await exigerCompte("client", id);

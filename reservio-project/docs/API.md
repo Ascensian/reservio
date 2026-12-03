@@ -1,10 +1,15 @@
 # Réservio : API REST
 
 Base URL en développement : `http://localhost:3000/api`. JSON en entrée et en sortie.
+La passerelle intégrée Next.js traite les requêtes `/api/*` avant les routes
+métier et renvoie un identifiant unique dans `X-Request-Id`. Les anciens chemins
+`/server/api/*` ne sont plus exposés.
 CORS : l'origine du front doit figurer dans `CORS_ORIGINS` (par défaut `http://localhost:5173`, le port de Vite).
 Les routes privées vérifient la session Supabase et l'appartenance de la ressource côté serveur.
 Les modifications exigent un en-tête `Origin` correspondant à l'application ou à une origine CORS autorisée.
 Pour un front externe, les requêtes doivent inclure les cookies (`credentials: "include"`).
+Cette passerelle n'est pas un service séparé et ne fournit pas de limitation de
+débit ; la vérification des sessions et des droits reste dans les routes métier.
 
 ## Erreurs
 Toutes les erreurs ont la même forme :
