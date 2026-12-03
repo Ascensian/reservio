@@ -2,7 +2,9 @@
 
 Base URL en développement : `http://localhost:3000/api`. JSON en entrée et en sortie.
 CORS : l'origine du front doit figurer dans `CORS_ORIGINS` (par défaut `http://localhost:5173`, le port de Vite).
-Pas d'authentification en V1 : le front envoie lui-même `clientId`.
+Les routes privées vérifient la session Supabase et l'appartenance de la ressource côté serveur.
+Les modifications exigent un en-tête `Origin` correspondant à l'application ou à une origine CORS autorisée.
+Pour un front externe, les requêtes doivent inclure les cookies (`credentials: "include"`).
 
 ## Erreurs
 Toutes les erreurs ont la même forme :
@@ -12,10 +14,13 @@ Toutes les erreurs ont la même forme :
 | HTTP | Quand | Exemples de `code` |
 |---|---|---|
 | 400 | paramètre invalide | `PARAMETRE_INVALIDE`, `JSON_INVALIDE`, `DATES_INVALIDES` |
+| 401 | session absente ou identifiants invalides | `NON_CONNECTE`, `IDENTIFIANTS_INVALIDES` |
 | 402 | paiement refusé (réessayable) | voir l'étape 2 ci-dessous |
+| 403 | accès ou origine interdit | `ACCES_INTERDIT`, `ORIGINE_INTERDITE` |
 | 404 | introuvable | `CLIENT_INTROUVABLE`, `OFFRE_INDISPONIBLE`, `RESERVATION_INTROUVABLE`, `PARTENAIRE_INTROUVABLE` |
 | 409 | conflit métier | `DATES_INDISPONIBLES`, `RESERVATION_EXPIREE`, `RESERVATION_NON_PAYABLE`, `RESERVATION_NON_CONFIRMABLE`, `DEJA_REMBOURSEE`, `SEJOUR_COMMENCE`, `DOUBLON` |
 | 500 | erreur serveur | `ERREUR_INTERNE` |
+| 503 | configuration Auth ou création du profil à vérifier | `CONFIGURATION_AUTH`, `PROFIL_NON_CREE` |
 
 Les montants sont en **euros** (nombres à 2 décimales). Les dates sont au format `AAAA-MM-JJ`.
 
@@ -32,12 +37,20 @@ Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester
 
 ## Endpoints
 
-### Connexion de démonstration
+### Authentification
 | Méthode | URL | Corps | Réponse |
 |---|---|---|---|
-| POST | `/connexion` | `{ role: "client" \| "partenaire", email }` | `{ role, id, nom, email }`, ou 404 `COMPTE_INTROUVABLE` |
+| POST | `/inscription` | `{ role: "client" \| "partenaire", nom, email, password, telephone?, iban? }` | 201 `{ role, id, nom, email }` et cookies de session |
+| POST | `/connexion` | `{ role: "client" \| "partenaire", email, password }` | `{ role, id, nom, email }` et cookies de session |
+| GET | `/session` | — | session courante ou `null` |
+| POST | `/deconnexion` | — | `{ ok: true }` et suppression de la session |
 
-**Ce n'est pas une authentification** : aucun mot de passe n'est vérifié. À remplacer par Supabase Auth avant toute mise en production.
+Supabase Auth gère les JWT et les mots de passe. Les jetons sont conservés dans
+des cookies HTTP-only, non dans le stockage local. Les comptes de démonstration
+préexistants ne sont pas des comptes Auth et ne peuvent pas être récupérés
+automatiquement. Inscrivez de nouveaux comptes avec d'autres adresses email.
+Si `PROFIL_NON_CREE` est renvoyé, le compte Auth a été créé sans son profil :
+faites vérifier la situation par un administrateur avant de réessayer.
 
 ### Catalogue
 | Méthode | URL | Corps | Réponse |
@@ -50,12 +63,12 @@ Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester
 ### Clients
 | Méthode | URL | Corps | Réponse |
 |---|---|---|---|
-| POST | `/clients` | `{ email, nom, telephone? }` | 201 `Client` |
 | GET | `/clients/{id}` | — | `Client` |
 | GET | `/clients/{id}/reservations` | — | `Reservation[]` |
 | GET | `/clients/{id}/notifications` | — | `Envoi[]` (historique des messages) |
 
 `Client = { id, email, nom, telephone, dernierSejourLe, creeLe }`
+Les routes client sont accessibles uniquement au client concerné.
 
 ### Réservations
 | Méthode | URL | Corps | Réponse |
@@ -71,12 +84,12 @@ Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester
 `Reservation = { id, clientId, offreId, dateDebut, dateFin, nuits, prixUnitaireFige, montantTotal, statut, expireLe, annuleeLe, penaliteAnnulation, creeLe }`
 `statut` ∈ `EN_ATTENTE`, `CONFIRMEE`, `EXPIREE`, `ANNULEE`.
 `paiement` = `{ statut: "SUCCES", transactionId }` ou `{ statut: "ECHEC", motif }`.
+Les réservations, leur paiement et leur annulation sont réservés au client propriétaire.
 
 ### Partenaires
 | Méthode | URL | Corps | Réponse |
 |---|---|---|---|
-| GET | `/partenaires` | — | `Partenaire[]` |
-| POST | `/partenaires` | `{ raisonSociale, emailContact, iban? }` | 201 `Partenaire` (seul l'IBAN masqué est stocké) |
+| GET | `/partenaires` | — | liste publique `{ id, raisonSociale, emailContact }[]` |
 | GET | `/partenaires/{id}` | — | `Partenaire` |
 | GET | `/partenaires/{id}/offres` | — | `Offre[]` (actives et désactivées) |
 | POST | `/partenaires/{id}/offres` | `{ type, titre, ville, prix }` | 201 `Offre` |
@@ -85,6 +98,7 @@ Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester
 
 `Partenaire = { id, raisonSociale, emailContact, ibanMasque, tauxCommission, creeLe }`
 `Reversement = { id, reservationId, montantBrut, commissionRetenue, montantNetPartenaire, datePrevueVirement, statut }`
+Les autres routes partenaires sont réservées au partenaire concerné.
 
 ## Données de test (`supabase/seed.sql`)
 | Quoi | id |
@@ -95,8 +109,5 @@ Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester
 | Kayak (activité, 45 €) | `aaaaaaaa-0000-0000-0000-000000000003` |
 | Partenaire Gîtes du Vercors | `11111111-1111-1111-1111-111111111111` |
 
-```bash
-curl -X POST http://localhost:3000/api/reservations -H "Content-Type: application/json" \
-  -d '{"clientId":"cccccccc-0000-0000-0000-000000000001","offreId":"aaaaaaaa-0000-0000-0000-000000000001","dateDebut":"2027-02-10","dateFin":"2027-02-13"}'
-curl -X POST http://localhost:3000/api/reservations/<id>/paiement
-```
+Les comptes du jeu de données sont uniquement des profils de démonstration et ne
+permettent plus de se connecter. Les offres restent utilisables par les nouveaux comptes.

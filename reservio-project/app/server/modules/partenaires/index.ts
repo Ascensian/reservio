@@ -32,7 +32,7 @@ export function masquerIban(iban: string): string {
   return `${brut.slice(0, 4)} **** ${brut.slice(-4)}`;
 }
 
-export async function inscrirePartenaire(input: { raisonSociale: string; emailContact: string; iban?: string }): Promise<Partenaire> {
+export async function inscrirePartenaire(input: { raisonSociale: string; emailContact: string; iban?: string; authUserId?: string }): Promise<Partenaire> {
   if (!input.raisonSociale?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "La raison sociale est obligatoire.");
   const email = input.emailContact?.trim().toLowerCase();
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new ErreurMetier("PARAMETRE_INVALIDE", "Email de contact invalide.");
@@ -41,6 +41,7 @@ export async function inscrirePartenaire(input: { raisonSociale: string; emailCo
       raison_sociale: input.raisonSociale.trim(),
       email_contact: email,
       iban_masque: input.iban ? masquerIban(input.iban) : null,
+      ...(input.authUserId ? { id: exigerUuid(input.authUserId, "authUserId") } : {}),
     }),
   );
 }

@@ -8,7 +8,7 @@ import { useRessource } from "@/app/client/lib/useRessource";
 
 /** Public list of partners, with their active offers. */
 export default function Partenaires() {
-  const partenaires = useRessource<Partenaire[]>("/partenaires");
+  const partenaires = useRessource<Pick<Partenaire, "id" | "raisonSociale" | "emailContact">[]>("/partenaires");
   const offres = useRessource<Offre[]>("/offres");
   const erreur = partenaires.erreur ?? offres.erreur;
 

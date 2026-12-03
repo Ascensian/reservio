@@ -11,6 +11,7 @@ export function proxy(req: NextRequest) {
     entetes.set("Access-Control-Allow-Origin", origine);
     entetes.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     entetes.set("Access-Control-Allow-Headers", "Content-Type");
+    entetes.set("Access-Control-Allow-Credentials", "true");
     entetes.set("Vary", "Origin");
   }
   if (req.method === "OPTIONS") return new NextResponse(null, { status: 204, headers: entetes });

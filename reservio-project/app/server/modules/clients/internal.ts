@@ -14,7 +14,7 @@ export interface UtilisateurRow {
 const utilisateurs = () => db("clients").from("utilisateurs");
 
 export const utilisateursRepo = {
-  async inserer(u: Pick<UtilisateurRow, "email" | "nom" | "telephone">) {
+  async inserer(u: Pick<UtilisateurRow, "email" | "nom" | "telephone"> & Partial<Pick<UtilisateurRow, "id" | "auth_user_id">>) {
     return verifier<UtilisateurRow>(await utilisateurs().insert(u).select().single());
   },
   async parId(id: string) {

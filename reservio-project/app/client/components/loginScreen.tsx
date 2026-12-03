@@ -2,26 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import type { Client } from "@/modules/clients";
-import type { Partenaire } from "@/modules/partenaires";
 import { ApiErreur, envoyer, messageErreur } from "@/app/client/lib/api";
 import { ouvrirSession, type Role, type Session } from "./store";
 import { btnPrimaire, carte, Champ, champ, Choix, Erreur, Titre } from "./ui";
-
-/** Accounts created by supabase/seed.sql */
-const COMPTES_DEMO: Record<Role, string> = {
-  client: "camille.martin@example.com",
-  partenaire: "contact@gites-vercors.example",
-};
-
-async function inscrire(role: Role, f: { nom: string; email: string; telephone: string; iban: string }): Promise<Session> {
-  if (role === "client") {
-    const c = await envoyer<Client>("/clients", { nom: f.nom, email: f.email, telephone: f.telephone || undefined });
-    return { role, id: c.id, nom: c.nom, email: c.email };
-  }
-  const p = await envoyer<Partenaire>("/partenaires", { raisonSociale: f.nom, emailContact: f.email, iban: f.iban || undefined });
-  return { role, id: p.id, nom: p.raisonSociale, email: p.emailContact };
-}
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -29,6 +12,7 @@ export default function LoginScreen() {
   const [inscription, setInscription] = useState(false);
   const [nom, setNom] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [telephone, setTelephone] = useState("");
   const [iban, setIban] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
@@ -40,16 +24,17 @@ export default function LoginScreen() {
     setOccupe(true);
     try {
       const session = inscription
-        ? await inscrire(role, { nom, email, telephone, iban })
-        : await envoyer<Session>("/connexion", { role, email });
+        ? await envoyer<Session>("/inscription", { role, nom, email, password, telephone, iban })
+        : await envoyer<Session>("/connexion", { role, email, password });
       ouvrirSession(session);
       // Next.js keeps this page in memory: clear it for the next person.
       setNom("");
       setEmail("");
+      setPassword("");
       setTelephone("");
       setIban("");
       setInscription(false);
-      router.push(role === "client" ? "/" : "/partenaire");
+      router.push(role === "client" ? "/" : "/client/partenaire");
     } catch (err) {
       setErreur(
         err instanceof ApiErreur && err.code === "DOUBLON"
@@ -64,10 +49,6 @@ export default function LoginScreen() {
   return (
     <div className="mx-auto max-w-md">
       <Titre>{inscription ? "Créer un compte" : "Connexion"}</Titre>
-      <p className="mb-4 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-800">
-        <strong>Version de démonstration.</strong> Aucun mot de passe n’est demandé : n’entrez pas de vraies données personnelles.
-      </p>
-
       <form onSubmit={valider} className={`${carte} space-y-4 p-5 sm:p-6`}>
         <Choix
           label="Type de compte"
@@ -90,6 +71,9 @@ export default function LoginScreen() {
         <Champ label="Email">
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className={champ} />
         </Champ>
+        <Champ label="Mot de passe" aide={inscription ? "Au moins 8 caractères et 72 octets maximum." : undefined}>
+          <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={inscription ? "new-password" : "current-password"} className={champ} />
+        </Champ>
         {inscription && role === "client" && (
           <Champ label="Téléphone (facultatif)">
             <input type="tel" value={telephone} onChange={(e) => setTelephone(e.target.value)} autoComplete="tel" className={champ} />
@@ -106,11 +90,6 @@ export default function LoginScreen() {
         <button type="submit" disabled={occupe} className={`${btnPrimaire} w-full`}>
           {occupe ? "Un instant…" : inscription ? "Créer mon compte" : "Se connecter"}
         </button>
-        {!inscription && (
-          <button type="button" onClick={() => setEmail(COMPTES_DEMO[role])} className="min-h-11 w-full text-sm text-gray-700 hover:underline">
-            Remplir avec le compte de démonstration
-          </button>
-        )}
       </form>
 
       <button

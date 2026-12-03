@@ -1,5 +1,28 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Authentification Supabase
+
+Configurer `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et
+`SUPABASE_SECRET_KEY` dans `.env.local`. La clé secrète doit rester côté serveur.
+Appliquer les schémas de `app/supabase/schemas/` et leurs règles de sécurité.
+
+L'inscription immédiate utilise Supabase Auth : désactiver « Confirm email »
+dans les réglages du fournisseur Email sur le tableau de bord Supabase. Sans ce
+réglage, l'inscription est bloquée avant la création du compte. Sans vérification
+email, une personne peut s'inscrire avec l'adresse d'un tiers : ce mode est
+réservé à la démonstration, pas à une mise en production.
+
+Les nouveaux comptes utilisent l'identifiant de leur utilisateur Supabase Auth
+comme identifiant de profil. Les anciens profils de démonstration ne sont pas
+récupérés. Les JWT sont stockés en cookies HTTP-only ; Supabase gère les mots de
+passe. Les endpoints et leurs autorisations sont décrits dans `docs/API.md`.
+Pour tester les parcours d'authentification avec un Supabase simulé :
+
+```bash
+npm run build
+node --test tests/auth-access.test.mjs
+```
+
 ## Getting Started
 
 First, run the development server:

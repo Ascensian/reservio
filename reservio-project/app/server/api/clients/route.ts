@@ -1,10 +1,9 @@
-import * as clients from "@/modules/clients";
-import { corpsJson, repondre, texte } from "../_lib/http";
+import { ErreurMetier } from "@/modules/shared/kernel";
+import { repondre } from "../_lib/http";
 
 /** POST /api/clients  { email, nom, telephone? } */
-export async function POST(req: Request) {
+export async function POST() {
   return repondre(async () => {
-    const b = await corpsJson(req);
-    return clients.inscrireClient({ email: texte(b, "email") ?? "", nom: texte(b, "nom") ?? "", telephone: texte(b, "telephone") });
-  }, 201);
+    throw new ErreurMetier("INSCRIPTION_REQUISE", "Utilisez la page d'inscription.", 403);
+  });
 }

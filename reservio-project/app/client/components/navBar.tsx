@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
-import { fermerSession, useSession, type Role } from "./store";
+import { useState, type ReactNode } from "react";
+import { fermerSession, useSession, useSessionErreur, type Role } from "./store";
 
 const icone = (trace: ReactNode) => (
   <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -32,6 +32,8 @@ const ONGLETS: Record<Role | "visiteur", Onglet[]> = {
 /** Links in the header from tablet size up, a tab bar at the bottom on phones. */
 export default function NavBar() {
   const session = useSession();
+  const erreurSession = useSessionErreur();
+  const [erreurDeconnexion, setErreurDeconnexion] = useState<string | null>(null);
   const chemin = usePathname();
   const router = useRouter();
   const onglets = ONGLETS[session?.role ?? "visiteur"];
@@ -63,9 +65,15 @@ export default function NavBar() {
                 <span className="min-w-0 truncate text-gray-700">{session.nom}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    fermerSession();
-                    router.push("/");
+                  onClick={async () => {
+                    try {
+                      await fermerSession();
+                      setErreurDeconnexion(null);
+                      router.push("/");
+                    } catch (err) {
+                      console.error("[session] Déconnexion échouée", err);
+                      setErreurDeconnexion("Déconnexion impossible. Réessayez.");
+                    }
                   }}
                   className="min-h-11 shrink-0 rounded-lg px-2 font-medium text-blue-700 hover:underline"
                 >
@@ -81,6 +89,7 @@ export default function NavBar() {
           </div>
         </div>
       </header>
+      {(erreurSession || erreurDeconnexion) && <p role="alert" className="bg-red-50 px-4 py-2 text-sm text-red-800">{erreurSession || erreurDeconnexion}</p>}
 
       <nav
         aria-label="Navigation principale"

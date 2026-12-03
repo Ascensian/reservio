@@ -25,12 +25,13 @@ const versClient = (r: UtilisateurRow): Client => ({
   creeLe: r.cree_le,
 });
 
-export async function inscrireClient(input: { email: string; nom: string; telephone?: string }): Promise<Client> {
+export async function inscrireClient(input: { email: string; nom: string; telephone?: string; authUserId?: string }): Promise<Client> {
   const email = input.email?.trim().toLowerCase();
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new ErreurMetier("PARAMETRE_INVALIDE", "Email invalide.");
   if (!input.nom?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "Le nom est obligatoire.");
   return versClient(
-    await utilisateursRepo.inserer({ email, nom: input.nom.trim(), telephone: input.telephone?.trim() || null }),
+    await utilisateursRepo.inserer({ email, nom: input.nom.trim(), telephone: input.telephone?.trim() || null,
+      ...(input.authUserId ? { id: exigerUuid(input.authUserId, "authUserId"), auth_user_id: input.authUserId } : {}) }),
   );
 }
 
