@@ -8,6 +8,15 @@ réponses ; les anciens chemins `/server/api/*` ne sont plus exposés. L'authent
 vérifiées dans les routes. Cette passerelle intégrée ne limite pas le débit et
 ne remplace pas un service de gateway dédié. Voir `docs/API.md`.
 
+Pour exécuter les tests unitaires de la passerelle et des composants, sans
+serveur ni base de données :
+
+```bash
+npm run test:unit
+```
+
+Pour lancer uniquement les tests des composants : `npm run test:components`.
+
 ## Authentification Supabase
 
 Configurer `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et
