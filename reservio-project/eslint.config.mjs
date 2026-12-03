@@ -8,8 +8,8 @@ const eslintConfig = defineConfig([
   // Day-5 rule: no module may reach another module's tables or internal classes.
   // A module imports another only through its public index.ts.
   {
-    files: ["modules/**/*.ts", "app/**/*.{ts,tsx}"],
-    ignores: ["modules/bootstrap.ts", "modules/shared/db.ts"],
+    files: ["app/**/*.{ts,tsx}"],
+    ignores: ["app/server/modules/bootstrap.ts", "app/server/modules/shared/db.ts"],
     rules: {
       "no-restricted-imports": ["error", {
         // Database access only through modules/shared/db.ts, where each module asks for its own schema.

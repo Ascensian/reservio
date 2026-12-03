@@ -19,6 +19,7 @@
       }
     ],
     "paths": {
+      "@/modules/*": ["./app/server/modules/*"],
       "@/*": ["./*"]
     }
   },

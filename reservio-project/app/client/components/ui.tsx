@@ -179,7 +179,7 @@ export function Reserve({ role, children }: { role: Role; children: (session: Se
   if (session?.role !== role)
     return (
       <Vide titre={role === "client" ? "Connectez-vous avec un compte client" : "Connectez-vous avec un compte partenaire"}>
-        <Link href="/connexion" className={`${btnPrimaire} mt-3`}>
+        <Link href="/client/connexion" className={`${btnPrimaire} mt-3`}>
           Aller à la connexion
         </Link>
       </Vide>

@@ -1,11 +1,7 @@
 @import "tailwindcss";
 
-<<<<<<< HEAD
-/* Palette « vert biophilique » : monstera, comptoir (sauge), marjolaine, bois. */
-=======
 /* Palette « vert biophilique » (MarianneKaiu) : monstera, sauge, marjolaine, bois.
    The "blue" names hold the sage greens, so existing classes keep working. */
->>>>>>> pvst
 @theme {
   --color-white: #fffdf6;
 
@@ -25,32 +21,22 @@
   --color-blue-500: #86a08e;
   --color-blue-600: #5f8369;
   --color-blue-700: #4d6f58;
-<<<<<<< HEAD
-=======
   --color-blue-800: #3c5846;
->>>>>>> pvst
 
   --color-green-100: #d9e5da;
   --color-green-700: #4a6b55;
   --color-green-800: #35503f;
   --color-amber-100: #f3ecb4;
   --color-amber-800: #6e5c1c;
-<<<<<<< HEAD
-  --color-red-500: #a8472e;
-=======
   --color-red-50: #f8e9e1;
   --color-red-500: #a8472e;
   --color-red-600: #8f3a25;
->>>>>>> pvst
 }
 
 :root {
   --background: #f8f5e6;
   --foreground: #1d231f;
-<<<<<<< HEAD
-=======
   color-scheme: light;
->>>>>>> pvst
 }
 
 @theme inline {
@@ -59,17 +45,11 @@
   --font-sans: var(--font-geist-sans);
 }
 
-<<<<<<< HEAD
-/* Bordures par défaut en beige plutôt que noir */
-=======
->>>>>>> pvst
 @layer base {
   *,
   ::after,
   ::before {
     border-color: var(--color-gray-200);
-<<<<<<< HEAD
-=======
   }
   button:not(:disabled) {
     cursor: pointer;
@@ -77,7 +57,6 @@
   :focus-visible {
     outline: 2px solid var(--color-blue-700);
     outline-offset: 2px;
->>>>>>> pvst
   }
 }
 
@@ -85,8 +64,6 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
-<<<<<<< HEAD
-=======
 }
 
 /* No scrolling behind an open dialog. */
@@ -99,5 +76,4 @@ html:has(dialog[open]) {
     animation: none !important;
     transition: none !important;
   }
->>>>>>> pvst
 }

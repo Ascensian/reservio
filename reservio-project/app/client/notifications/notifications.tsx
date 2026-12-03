@@ -1,55 +1,9 @@
-<<<<<<< HEAD
-'use client'
-
-import { useStore } from '@/app/client/components/store'
-
-export default function Notifications () {
-  const { notifications, markRead, markAllRead, unreadCount } = useStore()
-
-  if (notifications.length === 0) {
-    return (
-      <p className='py-10 text-center text-sm text-gray-500'>
-        Aucune notification.
-      </p>
-    )
-  }
-
-  return (
-    <div>
-      <div className='mb-3 flex justify-end'>
-        <button
-          onClick={markAllRead}
-          disabled={unreadCount === 0}
-          className='text-xs font-medium text-blue-600 hover:underline disabled:text-gray-400 disabled:no-underline'
-        >
-          Tout marquer comme lu
-        </button>
-      </div>
-      <ul className='space-y-2'>
-        {notifications.map(n => (
-          <li
-            key={n.id}
-            onClick={() => markRead(n.id)}
-            className={`cursor-pointer rounded-lg border p-3 text-sm ${
-              n.read
-                ? 'bg-white text-gray-600'
-                : 'border-blue-200 bg-blue-50 text-gray-900'
-            }`}
-          >
-            <p>{n.message}</p>
-            <p className='mt-1 text-xs text-gray-500'>{n.date}</p>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-=======
 "use client";
 
 import type { Envoi } from "@/modules/notifications";
 import { carte, Chargement, ErreurChargement, Reserve, Titre, Vide } from "@/app/client/components/ui";
-import { instant } from "@/app/client/lib/format";
-import { useRessource } from "@/app/client/lib/useRessource";
+import { instant } from "@/app/server/lib/format";
+import { useRessource } from "@/app/server/lib/useRessource";
 
 const EVENEMENTS: Record<string, string> = {
   ReservationConfirmee: "Confirmation de votre réservation",
@@ -91,5 +45,4 @@ export default function Notifications() {
       <Reserve role="client">{(s) => <Messages key={s.id} clientId={s.id} />}</Reserve>
     </div>
   );
->>>>>>> pvst
 }
