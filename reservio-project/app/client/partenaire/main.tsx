@@ -8,9 +8,9 @@ import {
   Annonce, btnDanger, btnPrimaire, btnSecondaire, carte, Champ, champ, Chargement, Choix, Dialogue, Erreur, ErreurChargement,
   Reserve, Titre, Vide, type Message,
 } from "@/app/client/components/ui";
-import { envoyer, messageErreur, supprimer } from "@/app/server/lib/api";
-import { euros, jour } from "@/app/server/lib/format";
-import { useRessource } from "@/app/server/lib/useRessource";
+import { envoyer, messageErreur, supprimer } from "@/app/client/lib/api";
+import { euros, jour } from "@/app/client/lib/format";
+import { useRessource } from "@/app/client/lib/useRessource";
 
 function NouvelleOffre({ partenaireId, onPubliee }: { partenaireId: string; onPubliee: (o: Offre) => void }) {
   const [type, setType] = useState<TypeOffre>("HEBERGEMENT");

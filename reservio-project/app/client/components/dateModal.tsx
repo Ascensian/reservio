@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import type { Offre } from "@/modules/catalogue";
 import type { Reservation } from "@/modules/reservation";
-import { envoyer, messageErreur } from "@/app/server/lib/api";
-import { ajouterJours, euros, jourParis, joursEntre, pluriel } from "@/app/server/lib/format";
+import { envoyer, messageErreur } from "@/app/client/lib/api";
+import { ajouterJours, euros, jourParis, joursEntre, pluriel } from "@/app/client/lib/format";
 import { btnPrimaire, btnSecondaire, Champ, champ, Dialogue, Erreur } from "./ui";
 
 /** Same limit as DUREE_MAX_NUITS in modules/reservation (the API checks it again). */

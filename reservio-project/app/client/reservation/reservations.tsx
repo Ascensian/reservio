@@ -8,9 +8,9 @@ import {
   Annonce, btnDanger, btnPrimaire, btnSecondaire, carte, Chargement, Dialogue, ErreurChargement, Reserve, Titre, Vide,
   type Message,
 } from "@/app/client/components/ui";
-import { envoyer, lire, messageErreur, payer } from "@/app/server/lib/api";
-import { compteARebours, debutSejour, euros, jour, jourParis, pluriel } from "@/app/server/lib/format";
-import { useRessource } from "@/app/server/lib/useRessource";
+import { envoyer, lire, messageErreur, payer } from "@/app/client/lib/api";
+import { compteARebours, debutSejour, euros, jour, jourParis, pluriel } from "@/app/client/lib/format";
+import { useRessource } from "@/app/client/lib/useRessource";
 
 interface Ligne {
   r: Reservation;

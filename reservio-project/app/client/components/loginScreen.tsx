@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { Client } from "@/modules/clients";
 import type { Partenaire } from "@/modules/partenaires";
-import { ApiErreur, envoyer, messageErreur } from "@/app/server/lib/api";
+import { ApiErreur, envoyer, messageErreur } from "@/app/client/lib/api";
 import { ouvrirSession, type Role, type Session } from "./store";
 import { btnPrimaire, carte, Champ, champ, Choix, Erreur, Titre } from "./ui";
 
@@ -49,7 +49,7 @@ export default function LoginScreen() {
       setTelephone("");
       setIban("");
       setInscription(false);
-      router.push(role === "client" ? "/" : "/client/partenaire");
+      router.push(role === "client" ? "/" : "/partenaire");
     } catch (err) {
       setErreur(
         err instanceof ApiErreur && err.code === "DOUBLON"
