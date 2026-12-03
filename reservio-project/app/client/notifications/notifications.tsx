@@ -2,8 +2,8 @@
 
 import type { Envoi } from "@/modules/notifications";
 import { carte, Chargement, ErreurChargement, Reserve, Titre, Vide } from "@/app/client/components/ui";
-import { instant } from "@/app/server/lib/format";
-import { useRessource } from "@/app/server/lib/useRessource";
+import { instant } from "@/app/client/lib/format";
+import { useRessource } from "@/app/client/lib/useRessource";
 
 const EVENEMENTS: Record<string, string> = {
   ReservationConfirmee: "Confirmation de votre réservation",

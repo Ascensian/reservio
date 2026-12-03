@@ -8,8 +8,8 @@ import DateModal from "@/app/client/components/dateModal";
 import SearchBar, { type FiltreType } from "@/app/client/components/searchBar";
 import { useSession } from "@/app/client/components/store";
 import { btnPrimaire, carte, ErreurChargement, Titre, Vide } from "@/app/client/components/ui";
-import { euros, pluriel } from "@/app/server/lib/format";
-import { useRessource } from "@/app/server/lib/useRessource";
+import { euros, pluriel } from "@/app/client/lib/format";
+import { useRessource } from "@/app/client/lib/useRessource";
 
 /** Lower case without accents: "Évian" matches "evian". */
 const normaliser = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

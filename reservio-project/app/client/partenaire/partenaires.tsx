@@ -3,8 +3,8 @@
 import type { Offre } from "@/modules/catalogue";
 import type { Partenaire } from "@/modules/partenaires";
 import { carte, Chargement, ErreurChargement, Titre, Vide } from "@/app/client/components/ui";
-import { euros } from "@/app/server/lib/format";
-import { useRessource } from "@/app/server/lib/useRessource";
+import { euros } from "@/app/client/lib/format";
+import { useRessource } from "@/app/client/lib/useRessource";
 
 /** Public list of partners, with their active offers. */
 export default function Partenaires() {
