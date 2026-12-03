@@ -36,7 +36,7 @@ POST /reservations/{id}/paiement
      ├─ 200 → statut CONFIRMEE  (email de confirmation, reversement partenaire planifié)
      └─ 402 → paiement refusé, la réservation reste EN_ATTENTE : on peut réessayer jusqu'à expireLe
 Après 15 min sans paiement   → statut EXPIREE, les dates sont libérées
-POST /reservations/{id}/annulation → statut ANNULEE (pénalité 0 % > 48 h avant, 50 % < 48 h : R4)
+POST /reservations/{id}/annulation → statut ANNULEE (R4 : voir les pénalités ci-dessous)
 ```
 Paiement simulé : tout montant supérieur à 3 000 € est refusé, pour tester le cas 402.
 
@@ -85,6 +85,10 @@ Les routes client sont accessibles uniquement au client concerné.
 
 - **Hébergement** : `dateFin` obligatoire (jour du départ), entre 1 et 30 nuits.
 - **Activité** : `dateFin` est ignorée ; la réservation porte sur le seul jour `dateDebut`.
+- Pour une réservation confirmée, la pénalité est de 0 % à plus de 48 h du début,
+  50 % à 48 h ou moins et à plus de 24 h, puis 100 % à 24 h ou moins. Le début
+  est fixé à minuit, heure de Paris ; une annulation dès le début est refusée.
+  Une réservation en attente de paiement est annulée sans pénalité.
 
 `Reservation = { id, clientId, offreId, dateDebut, dateFin, nuits, prixUnitaireFige, montantTotal, statut, expireLe, annuleeLe, penaliteAnnulation, creeLe }`
 `statut` ∈ `EN_ATTENTE`, `CONFIRMEE`, `EXPIREE`, `ANNULEE`.

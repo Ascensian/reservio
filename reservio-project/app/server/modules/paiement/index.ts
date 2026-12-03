@@ -51,7 +51,7 @@ export function creerPaiementAdapter(psp: PrestatairePaiementGateway): PaiementP
         throw new Error(`Paiement: transaction ${tx.id} has no provider reference, cannot refund`);
 
       if (montantRembourse > 0) await psp.rembourser(tx.reference_externe_psp, montantRembourse);
-      // The schema has no "partially refunded" status: REMBOURSE also covers a 50 % refund.
+      // The schema has no separate status for partial or zero refunds.
       await transactionsRepo.maj(tx.id, { statut: "REMBOURSE" });
 
       // R4 + R5: the partner keeps 85 % of the penalty, or nothing if there is no penalty.

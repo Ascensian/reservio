@@ -69,7 +69,7 @@ BEGIN
   RETURN r;
 END $$;
 
--- R4: cancellation. Penalty 0 % more than 48h before the start, 50 % within 48h (paid bookings only).
+-- Original R4 cancellation function; 004_penalites_annulation.sql replaces its penalty policy.
 -- The start of a stay is date_debut at 00:00, Paris time.
 CREATE OR REPLACE FUNCTION reservation.annuler_reservation(p_id uuid)
 RETURNS reservation.reservations LANGUAGE plpgsql SET search_path = '' AS $$

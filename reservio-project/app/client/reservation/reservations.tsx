@@ -25,6 +25,7 @@ const STATUTS: Record<StatutReservation, { texte: string; classe: string }> = {
 };
 
 const H48 = 48 * 3_600_000;
+const H24 = 24 * 3_600_000;
 
 /** Bookings only hold the offer's id. Offers are read one by one because /offres hides withdrawn ones. */
 async function chargerLignes(chemin: string, signal: AbortSignal): Promise<Ligne[]> {
@@ -107,16 +108,21 @@ function ConfirmerAnnulation({
   onConfirmer: () => void;
 }) {
   const payee = r.statut === "CONFIRMEE";
-  const penalite = payee && debutSejour(r.dateDebut) - maintenant < H48 ? Math.round(r.montantTotal * 50) / 100 : 0;
+  const delai = debutSejour(r.dateDebut) - maintenant;
+  const taux = !payee || delai > H48 ? 0 : delai > H24 ? 50 : 100;
+  const totalCentimes = Math.round(r.montantTotal * 100);
+  const penaliteCentimes = Math.round((totalCentimes * taux) / 100);
+  const penalite = penaliteCentimes / 100;
   return (
     <Dialogue titre="Annuler cette réservation ?" onFermer={onFermer}>
       <p className="font-medium">{offre?.titre ?? "Offre indisponible"}</p>
       <p className="mt-2 text-sm text-gray-700">
         {!payee && "Vous n’avez pas encore payé : l’annulation est gratuite."}
-        {payee && penalite === 0 && `Début dans plus de 48 h : vous serez remboursé de ${euros(r.montantTotal)}.`}
-        {penalite > 0 &&
-          `Début dans moins de 48 h : une pénalité de ${euros(penalite)} (50 %) est retenue. Vous serez remboursé de ${euros(r.montantTotal - penalite)}.`}
+        {payee && taux === 0 && `Début dans plus de 48 h : vous serez remboursé de ${euros(r.montantTotal)}.`}
+        {payee && taux > 0 &&
+          `Une pénalité de ${euros(penalite)} (${taux} %) est retenue. Vous serez remboursé de ${euros((totalCentimes - penaliteCentimes) / 100)}.`}
       </p>
+      {payee && <p className="mt-2 text-sm text-gray-600">Montants estimés : les frais définitifs sont calculés lors de l’annulation.</p>}
       <div className="mt-6 flex gap-3">
         <button type="button" onClick={onFermer} className={`${btnSecondaire} flex-1`}>
           Garder

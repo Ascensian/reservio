@@ -27,7 +27,8 @@ export const joursEntre = (debut: string, fin: string) =>
 /** Instant at which a stay starts: 00:00 in Paris. */
 export function debutSejour(iso: string): number {
   const minuitUtc = Date.parse(`${iso}T00:00:00Z`);
-  return minuitUtc - Number(fmtHeureParis.format(minuitUtc)) * 3_600_000;
+  const heureParisLaVeille = Number(fmtHeureParis.format(minuitUtc - 12 * 3_600_000));
+  return minuitUtc - (heureParisLaVeille - 12) * 3_600_000;
 }
 
 /** Remaining time as m:ss */

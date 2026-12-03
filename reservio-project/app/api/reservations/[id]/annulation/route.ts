@@ -3,7 +3,7 @@ import * as reservation from "@/modules/reservation";
 import { repondre } from "../../../_lib/http";
 import { exigerOrigine, exigerReservation } from "../../../_lib/auth";
 
-/** POST /api/reservations/{id}/annulation  (no body). R4: penalty 0 % more than 48h ahead, 50 % within 48h. */
+/** POST /api/reservations/{id}/annulation (no body). R4: penalties of 0 %, 50 % or 100 %. */
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/reservations/[id]/annulation">) {
   return repondre(async () => {
     exigerOrigine(req);

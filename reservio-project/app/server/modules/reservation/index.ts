@@ -8,7 +8,7 @@
  *  R1 one booking per offer and night (reservation.nuitees_bloquees, UNIQUE)
  *  R2 EN_ATTENTE expires 15 minutes after creation if unpaid
  *  R3 price copied and frozen at booking time
- *  R4 cancellation: 0 % penalty more than 48h before the start, 50 % within 48h
+ *  R4 cancellation: 0 % above 48h, 50 % from 48h to above 24h, 100 % from 24h
  */
 import * as catalogue from "../catalogue";
 import { eventBus } from "../shared/event-bus";

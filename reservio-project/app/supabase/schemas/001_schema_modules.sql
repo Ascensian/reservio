@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS reservation.reservations (
     -- R2 : Expiration automatique 15 minutes après création si non payée
     expire_le TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '15 minutes'),
     annulee_le TIMESTAMPTZ,
-    penalite_annulation NUMERIC(10, 2) DEFAULT 0.00, -- R4 : 0 % (>48h) ou 50 % (<48h)
+    penalite_annulation NUMERIC(10, 2) DEFAULT 0.00, -- R4 : voir 004_penalites_annulation.sql
     cree_le TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_dates_valides CHECK (date_fin > date_debut)
 );

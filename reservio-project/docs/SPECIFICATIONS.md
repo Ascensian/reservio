@@ -15,7 +15,7 @@ L'architecture suit la **vue logique C4 niveau 3** : six modules dans une seule 
 | **R1** | Une offre ne peut être réservée qu'une fois par nuit | `reservation.nuitees_bloquees` avec `UNIQUE (offre_id, date_nuit)`, remplie dans la même transaction que la réservation (`reservation.creer_reservation`) |
 | **R2** | Une réservation non payée expire 15 min après sa création | `expire_le` ; `reservation.expirer_reservations()` passe le statut à `EXPIREE` et libère les nuits. Appelée avant chaque création, paiement et lecture (et en option par pg_cron) |
 | **R3** | Le prix est copié et figé au moment de la demande | `prix_unitaire_fige` et `montant_total` calculés à la création |
-| **R4** | Annulation : pénalité de 0 % plus de 48 h avant le début, 50 % à moins de 48 h | `reservation.annuler_reservation()` (début = `date_debut` à 00 h 00, heure de Paris) |
+| **R4** | Annulation payée : 0 % à plus de 48 h, 50 % de 48 h à plus de 24 h, 100 % à 24 h ou moins ; sans pénalité en attente de paiement | `reservation.annuler_reservation()` (début = `date_debut` à 00 h 00, heure de Paris ; annulation refusée dès le début) |
 | **R5** | Commission de 15 %, reversement au partenaire à J+2 | `paiement.reversements_partenaires`, planifié à la confirmation : `date_fin + 2 jours`, taux lu dans `partenaires.comptes.taux_commission` |
 | **R6** | Aucune donnée de carte bancaire stockée | seule la référence du prestataire (`reference_externe_psp`) est enregistrée ; IBAN masqué |
 | **R7** | Purge RGPD 3 ans après le dernier séjour | `clients.dernier_sejour_le` mis à jour à chaque confirmation et recalculé à chaque annulation ; `clients.purger_clients_inactifs()` **anonymise** les clients (l'id est conservé), chaque nuit via pg_cron (`003_purge_rgpd.sql`) |
@@ -62,7 +62,7 @@ EN_ATTENTE ──paiement réussi──▶ CONFIRMEE ──annulation──▶ A
 - Une transaction par réservation (`reservation_id UNIQUE`). Une tentative en échec est réutilisée pour le nouvel essai.
 - Statuts : `EN_COURS` → `SUCCES` ou `ECHEC` ; `REMBOURSE` après une annulation (remboursement total ou partiel).
 - **Reversement** (R5) : à la confirmation, montant brut = montant total, commission = 15 %, net = 85 %, virement prévu à `date_fin + 2`.
-- **Annulation** (R4 + R5) : sans pénalité, le reversement est supprimé. Avec pénalité, il est recalculé sur la pénalité (le partenaire reçoit 85 % des 50 %).
+- **Annulation** (R4 + R5) : sans pénalité, le reversement est supprimé. Avec pénalité, il est recalculé sur la pénalité (le partenaire reçoit 85 % de celle-ci).
 
 ### Notifications (`notifications.historique_envois`)
 - Écoute `ReservationConfirmee` et `ReservationAnnulee`, lit l'email du client et envoie par email (Brevo, simulé en V1).
@@ -80,4 +80,4 @@ EN_ATTENTE ──paiement réussi──▶ CONFIRMEE ──annulation──▶ A
 - Les événements sont traités **en mémoire, dans la même requête** : si le serveur s'arrête entre la confirmation et la planification du reversement, celui-ci est perdu. Évolution prévue : table *outbox*.
 - Si la base reste injoignable après un paiement et que le client ne relance jamais, la réservation expire sans remboursement automatique. Évolution prévue : tâche de rapprochement.
 - Pas d'authentification (connexion de démonstration par email, sans mot de passe) : n'importe quel appelant peut agir pour n'importe quel `clientId`.
-- Le statut `REMBOURSE` couvre aussi les remboursements partiels (le schéma n'a pas de statut dédié).
+- Le statut `REMBOURSE` couvre aussi les remboursements partiels et les annulations sans remboursement (le schéma n'a pas de statut dédié).
