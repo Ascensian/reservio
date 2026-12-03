@@ -14,7 +14,7 @@ Toutes les erreurs ont la même forme :
 | 400 | paramètre invalide | `PARAMETRE_INVALIDE`, `JSON_INVALIDE`, `DATES_INVALIDES` |
 | 402 | paiement refusé (réessayable) | voir l'étape 2 ci-dessous |
 | 404 | introuvable | `CLIENT_INTROUVABLE`, `OFFRE_INDISPONIBLE`, `RESERVATION_INTROUVABLE`, `PARTENAIRE_INTROUVABLE` |
-| 409 | conflit métier | `DATES_INDISPONIBLES`, `RESERVATION_EXPIREE`, `RESERVATION_NON_PAYABLE`, `DEJA_PAYEE`, `SEJOUR_COMMENCE`, `DOUBLON` |
+| 409 | conflit métier | `DATES_INDISPONIBLES`, `RESERVATION_EXPIREE`, `RESERVATION_NON_PAYABLE`, `RESERVATION_NON_CONFIRMABLE`, `DEJA_REMBOURSEE`, `SEJOUR_COMMENCE`, `DOUBLON` |
 | 500 | erreur serveur | `ERREUR_INTERNE` |
 
 Les montants sont en **euros** (nombres à 2 décimales). Les dates sont au format `AAAA-MM-JJ`.

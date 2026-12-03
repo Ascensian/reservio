@@ -9,9 +9,11 @@ const eslintConfig = defineConfig([
   // A module imports another only through its public index.ts.
   {
     files: ["modules/**/*.ts", "app/**/*.{ts,tsx}"],
-    ignores: ["modules/bootstrap.ts"],
+    ignores: ["modules/bootstrap.ts", "modules/shared/db.ts"],
     rules: {
       "no-restricted-imports": ["error", {
+        // Database access only through modules/shared/db.ts, where each module asks for its own schema.
+        paths: [{ name: "@supabase/supabase-js", message: "Use db(\"<your module's schema>\") from modules/shared/db.ts." }],
         patterns: [{
           group: ["../*/internal", "../../*/internal", "@/modules/*/internal", "../*/adapters/*", "@/modules/*/adapters/*"],
           message: "Import another module only through its public index (modules/<module>/index.ts).",

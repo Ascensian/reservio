@@ -1,135 +1,83 @@
 # Réservio V1 : spécifications
 
-Plateforme de réservation de séjours (gîtes, chalets, chambres d'hôtel). Ces spécifications suivent la **vue logique C4 niveau 3** : six modules dans **une** application (monolithe modulaire).
+Plateforme de réservation de séjours : hébergements et activités. Le backend est une application **Next.js** qui expose une **API REST** ; le front est une application **Vue** développée séparément (voir `docs/API.md`). Les données sont stockées dans **Supabase (PostgreSQL)**.
 
-> **Règle d'architecture (vérifiée au jour 5) :** aucun module n'accède aux tables ni aux classes internes d'un autre.
-> Les modules communiquent uniquement par **appel d'interface**, **via un port** ou par **événement**.
+L'architecture suit la **vue logique C4 niveau 3** : six modules dans une seule application (monolithe modulaire).
 
-## 1. Acteurs
+> **Règle du jour 5 :** aucun module n'accède aux tables ni aux classes internes d'un autre.
+> - En base : **un schéma PostgreSQL par module**, sans clé étrangère entre schémas.
+> - Dans le code : `modules/<module>/internal.ts` est privé, `index.ts` est l'interface publique. Une règle ESLint bloque tout import interdit, et seul `modules/shared/db.ts` peut importer le client Supabase.
 
-| Acteur | Description |
-|---|---|
-| Client (voyageur) | Recherche une offre, réserve un séjour, paie, annule |
-| Partenaire (hébergeur) | S'inscrit et publie ses offres de séjour |
-| Prestataire de paiement | Système externe qui encaisse et rembourse (ex. Stripe) |
-| Messagerie | Système externe qui envoie les emails (ex. Brevo) |
+## 1. Règles métier
+
+| Règle | Énoncé | Où elle est appliquée |
+|---|---|---|
+| **R1** | Une offre ne peut être réservée qu'une fois par nuit | `reservation.nuitees_bloquees` avec `UNIQUE (offre_id, date_nuit)`, remplie dans la même transaction que la réservation (`reservation.creer_reservation`) |
+| **R2** | Une réservation non payée expire 15 min après sa création | `expire_le` ; `reservation.expirer_reservations()` passe le statut à `EXPIREE` et libère les nuits. Appelée avant chaque création, paiement et lecture (et en option par pg_cron) |
+| **R3** | Le prix est copié et figé au moment de la demande | `prix_unitaire_fige` et `montant_total` calculés à la création |
+| **R4** | Annulation : pénalité de 0 % plus de 48 h avant le début, 50 % à moins de 48 h | `reservation.annuler_reservation()` (début = `date_debut` à 00 h 00, heure de Paris) |
+| **R5** | Commission de 15 %, reversement au partenaire à J+2 | `paiement.reversements_partenaires`, planifié à la confirmation : `date_fin + 2 jours`, taux lu dans `partenaires.comptes.taux_commission` |
+| **R6** | Aucune donnée de carte bancaire stockée | seule la référence du prestataire (`reference_externe_psp`) est enregistrée ; IBAN masqué |
+| **R7** | Purge RGPD 3 ans après le dernier séjour | `clients.dernier_sejour_le` mis à jour à chaque confirmation et recalculé à chaque annulation ; `clients.purger_clients_inactifs()` **anonymise** les clients (l'id est conservé), chaque nuit via pg_cron (`003_purge_rgpd.sql`) |
 
 ## 2. Vue logique et flux
 
-```
-Partenaires ──publie l'offre──▶ Catalogue ◀──lit l'offre── Réservation ──PaiementPort──▶ Paiement ──▶ [Prestataire de paiement]
-                                                               │
-                                                  ReservationConfirmee (événement)
-                                                               ▼
-                                                         Notifications ──▶ [Messagerie]
-Clients (autonome)
-```
-
 | Lien | Type | Contrat (code) |
 |---|---|---|
-| Partenaires → Catalogue | appel d'interface | `catalogue.publierOffre()` |
-| Réservation → Catalogue | appel d'interface | `catalogue.lireOffre()` |
+| Partenaires → Catalogue | appel d'interface | `catalogue.publierOffre()`, `desactiverOffre()` |
+| Réservation → Catalogue | appel d'interface | `catalogue.lireOffreReservable()` |
 | Réservation → Paiement | via un port | `PaiementPort` (défini par Réservation, implémenté par Paiement) |
-| Réservation ⇢ Notifications | événement | `ReservationConfirmee` (+ `ReservationAnnulee`, extension) |
-| Paiement → Prestataire | port sortant | `PrestatairePaiementGateway` |
-| Notifications → Messagerie | port sortant | `MessageriePort` |
+| Réservation ⇢ Notifications, Paiement, Clients | événement | `ReservationConfirmee`, `ReservationAnnulee` |
+| Paiement → Partenaires | appel d'interface *(ajout)* | `partenaires.lireTauxCommission()` (R5) |
+| Notifications → Clients | appel d'interface *(ajout)* | `clients.lireClient()` : l'email du destinataire |
+| Paiement → Prestataire de paiement | port sortant | `PrestatairePaiementGateway` (simulé en V1) |
+| Notifications → Messagerie (Brevo) | port sortant | `MessageriePort` (simulé en V1) |
+
+Les deux liens marqués *(ajout)* ne figurent pas sur le schéma V1. Ils découlent de `message.txt` : le taux de commission appartient à Partenaires, et l'historique des envois ne stocke que `destinataire_id`, pas l'email.
 
 ## 3. Modules
 
-### 3.1 Catalogue
-**Responsabilité :** référentiel des offres de séjour publiées.
+### Catalogue (`catalogue.offres`)
+Offres de type `HEBERGEMENT` (prix par nuit) ou `ACTIVITE` (prix par unité). Une offre retirée passe à `actif = false` (elle n'est jamais supprimée, pour l'historique). Recherche par ville et par type.
 
-| Cas d'utilisation | Règles |
-|---|---|
-| Publier une offre (appelé par Partenaires) | titre et ville obligatoires ; prix/nuit > 0 ; capacité 1 à 20 |
-| Retirer une offre | seul le partenaire propriétaire peut la retirer ; statut `RETIREE` |
-| Rechercher des offres | filtres ville, nombre de voyageurs ; seules les offres `PUBLIEE` |
-| Lire une offre (appelé par Réservation) | renvoie `null` si l'offre est retirée ou absente |
+### Partenaires (`partenaires.comptes`)
+Inscription avec raison sociale, email unique et IBAN (stocké masqué : `FR76 **** 1234`). Publication et retrait d'offres via le Catalogue. Taux de commission de 15 % par défaut (R5).
 
-**Données :** `Offre(id, partenaireId, titre, ville, description, prixNuitCents, capaciteMax, statut, publieeLe)`.
+### Clients (`clients.utilisateurs`)
+Inscription avec email unique, nom et téléphone. `auth_user_id` est prévu pour Supabase Auth, mais pas utilisé en V1. Gestion de R7 (voir le tableau des règles).
 
-### 3.2 Partenaires
-**Responsabilité :** comptes des hébergeurs.
-
-| Cas d'utilisation | Règles |
-|---|---|
-| Inscrire un partenaire | raison sociale obligatoire ; email valide ; SIRET de 14 chiffres, unique |
-| Publier une offre | le partenaire doit exister ; délègue à `catalogue.publierOffre()` |
-
-**Données :** `Partenaire(id, raisonSociale, email, siret, inscritLe)`.
-
-### 3.3 Clients
-**Responsabilité :** comptes des voyageurs.
-
-| Cas d'utilisation | Règles |
-|---|---|
-| Inscrire un client | prénom, nom obligatoires ; email valide et unique (stocké en minuscules) |
-| Consulter un client | — |
-
-**Données :** `Client(id, prenom, nom, email, telephone?, inscritLe)`.
-
-La vue logique ne relie Clients à aucun autre module. C'est donc la **couche application** (`app/actions.ts`) qui lit le contact du client et le transmet à Réservation, sans dépendance directe entre ces deux modules.
-
-### 3.4 Réservation (cœur)
-**Responsabilité :** cycle de vie d'une réservation de séjour.
-
-**Réserver un séjour :**
-1. Lire l'offre via Catalogue : elle doit être publiée.
-2. Contrôler les règles :
-   - date d'arrivée non passée ; départ ≥ arrivée + 1 nuit ; **30 nuits maximum** ;
-   - 1 ≤ voyageurs ≤ capacité de l'offre ;
-   - **logement entier** : aucun chevauchement avec une réservation `CONFIRMEE` ou `EN_ATTENTE_PAIEMENT` de la même offre.
-3. Créer la réservation `EN_ATTENTE_PAIEMENT`. Montant = nuits × prix/nuit ; le titre, la ville et le prix sont **copiés** au moment de la réservation.
-4. Payer via `PaiementPort` :
-   - accepté → `CONFIRMEE` puis publication de `ReservationConfirmee` ;
-   - refusé → `PAIEMENT_REFUSE` (aucun événement).
-
-**Annuler :**
-- seule une réservation `CONFIRMEE` dont le séjour n'a pas commencé peut l'être ;
-- remboursement **intégral** si l'annulation a lieu ≥ 7 jours avant l'arrivée, **aucun** sinon ;
-- publication de `ReservationAnnulee`.
-
+### Réservation (`reservation.reservations`, `reservation.nuitees_bloquees`) : cœur
 ```
-EN_ATTENTE_PAIEMENT ──paiement accepté──▶ CONFIRMEE ──annulation──▶ ANNULEE
-        └──────────paiement refusé──────▶ PAIEMENT_REFUSE
+EN_ATTENTE ──paiement réussi──▶ CONFIRMEE ──annulation──▶ ANNULEE
+    │ └────annulation─────────────────────────────────────▶ ANNULEE
+    └──15 min sans paiement──▶ EXPIREE
 ```
+- **Hébergement** : de 1 à 30 nuits. **Activité** : un seul jour (`date_fin = date_debut + 1`), bloqué comme une nuit.
+- Date de début : aujourd'hui ou plus tard (heure de Paris).
+- Un paiement refusé laisse la réservation `EN_ATTENTE` : le client peut réessayer jusqu'à l'expiration.
+- Si la réservation expire pendant le paiement, le client est remboursé intégralement.
+- Si la connexion est coupée pendant la confirmation, le statut réel est relu avant tout remboursement. Relancer le paiement reprend la confirmation sans débiter deux fois.
 
-**Données :** `Reservation(id, clientId, contact{nom,email}, offreId, offreTitre, ville, prixNuitCents, dateArrivee, dateDepart, nuits, voyageurs, montantCents, statut, transactionId?, motifRefus?, creeLe, annuleeLe?)`.
+### Paiement (`paiement.transactions`, `paiement.reversements_partenaires`)
+- Une transaction par réservation (`reservation_id UNIQUE`). Une tentative en échec est réutilisée pour le nouvel essai.
+- Statuts : `EN_COURS` → `SUCCES` ou `ECHEC` ; `REMBOURSE` après une annulation (remboursement total ou partiel).
+- **Reversement** (R5) : à la confirmation, montant brut = montant total, commission = 15 %, net = 85 %, virement prévu à `date_fin + 2`.
+- **Annulation** (R4 + R5) : sans pénalité, le reversement est supprimé. Avec pénalité, il est recalculé sur la pénalité (le partenaire reçoit 85 % des 50 %).
 
-### 3.5 Paiement
-**Responsabilité :** implémenter `PaiementPort` et tracer les transactions avec le prestataire externe.
-
-| Opération | Règles |
-|---|---|
-| `payer(demande)` | crée une transaction ; capture chez le prestataire ; `CAPTUREE` ou `REFUSEE` (+ motif) |
-| `rembourser(transactionId, montant)` | montant ≤ montant payé − déjà remboursé ; statut `REMBOURSEE` ou `PARTIELLEMENT_REMBOURSEE` |
-
-Le prestataire **simulé** refuse tout paiement supérieur à 3 000 €, pour tester le cas d'échec.
-
-**Données :** `Transaction(id, reservationId, montantCents, montantRembourseCents, devise, statut, referencePrestataire?, motifRefus?, creeLe)`.
-
-### 3.6 Notifications
-**Responsabilité :** informer le client, de façon **asynchrone et découplée**, en réaction aux événements.
-
-| Événement | Message |
-|---|---|
-| `ReservationConfirmee` | email de confirmation : offre, dates, nuits, voyageurs, montant payé |
-| `ReservationAnnulee` | email d'annulation : montant remboursé ou « aucun remboursement » |
-
-L'échec d'un envoi est enregistré (`ECHEC`) et ne bloque **jamais** la réservation.
-
-**Données :** `Notification(id, evenement, canal, destinataire, sujet, corps, statut, messageId?, erreur?, creeLe)`.
+### Notifications (`notifications.historique_envois`)
+- Écoute `ReservationConfirmee` et `ReservationAnnulee`, lit l'email du client et envoie par email (Brevo, simulé en V1).
+- Chaque envoi est journalisé (`ENVOYE` ou `ECHEC`). Un échec ne bloque jamais la réservation.
 
 ## 4. Exigences non fonctionnelles
-
 | Exigence | Réponse V1 |
 |---|---|
-| Isolation des modules | données privées (`internal.ts`), API publique (`index.ts`) ; règle ESLint `no-restricted-imports` |
-| Remplaçabilité des systèmes externes | adaptateurs derrière des ports, câblés dans `modules/bootstrap.ts` |
-| Montants | entiers en centimes (aucun flottant) ; devise EUR |
-| Cohérence des réservations | contrôle de chevauchement. En base : contrainte d'exclusion PostgreSQL (`supabase/schema.sql`) |
-| Données personnelles (RGPD) | contact copié dans la réservation pour les obligations comptables ; à purger selon la durée de conservation |
-| Évolutivité | chaque module peut être extrait en service : ses contrats (interface, port, événement) restent identiques |
+| Unicité stricte des réservations (R1) | contrainte UNIQUE en base, transaction SQL : aucune double réservation, même avec deux requêtes simultanées |
+| Recherche rapide (lectures 100:1, p95 < 2 s) | index `(ville, actif)` |
+| Sécurité | RLS activé sans aucune policy ; seule la clé secrète du serveur (service_role) accède aux données. Le front Vue n'a jamais accès direct à la base |
+| Remplaçabilité des systèmes externes | adaptateurs câblés dans `modules/bootstrap.ts` (Stripe et Brevo à brancher) |
 
-## 5. Hors périmètre V1
-Avis clients, tarifs saisonniers, multi-devises, gestion des chambres multiples par offre, authentification (Supabase Auth prévu), back-office d'administration.
+## 5. Limites connues de la V1
+- Les événements sont traités **en mémoire, dans la même requête** : si le serveur s'arrête entre la confirmation et la planification du reversement, celui-ci est perdu. Évolution prévue : table *outbox*.
+- Si la base reste injoignable après un paiement et que le client ne relance jamais, la réservation expire sans remboursement automatique. Évolution prévue : tâche de rapprochement.
+- Pas d'authentification : n'importe quel appelant peut agir pour n'importe quel `clientId`.
+- Le statut `REMBOURSE` couvre aussi les remboursements partiels (le schéma n'a pas de statut dédié).

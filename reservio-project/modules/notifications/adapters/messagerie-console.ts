@@ -1,10 +1,8 @@
-import { newId } from "../../shared/kernel";
 import type { MessageriePort } from "../ports";
 
-/** Development adapter: logs the email to the console instead of sending it. */
+/** Development adapter: prints the message instead of calling Brevo. */
 export const messagerieConsole: MessageriePort = {
-  async envoyer({ destinataire, sujet }) {
-    console.info(`[messagerie] → ${destinataire} : ${sujet}`);
-    return { messageId: newId("msg") };
+  async envoyer({ canal, destinataire, sujet, corps }) {
+    console.info(`[messagerie ${canal}] → ${destinataire} : ${sujet}\n${corps}`);
   },
 };

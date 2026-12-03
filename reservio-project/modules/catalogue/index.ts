@@ -3,60 +3,88 @@
  * - Partenaires PUBLISHES offers here ("publie l'offre").
  * - Réservation READS offers here ("lit l'offre").
  */
-import { ErreurMetier, newId, nowIso } from "../shared/kernel";
-import { offresTable, type OffreRecord, type StatutOffre } from "./internal";
+import { arrondi2, ErreurMetier, exigerUuid } from "../shared/kernel";
+import { offresRepo, type OffreRow, type TypeOffre } from "./internal";
 
-export type { StatutOffre };
+export type { TypeOffre };
 
-/** Read-only view handed out to other modules (a copy, never the stored record). */
-export type Offre = Readonly<OffreRecord>;
+export interface Offre {
+  id: string;
+  partenaireId: string;
+  type: TypeOffre;
+  titre: string;
+  ville: string;
+  /** Price per night (HEBERGEMENT) or per unit (ACTIVITE), in euros. */
+  prix: number;
+  actif: boolean;
+  misAJourLe: string;
+}
+
+const versOffre = (r: OffreRow): Offre => ({
+  id: r.id,
+  partenaireId: r.partenaire_id,
+  type: r.type_offre,
+  titre: r.titre,
+  ville: r.ville,
+  prix: Number(r.prix_nuit_ou_unite),
+  actif: r.actif,
+  misAJourLe: r.mis_a_jour_le,
+});
+
+export const TYPES_OFFRE: readonly TypeOffre[] = ["HEBERGEMENT", "ACTIVITE"];
 
 export interface PublicationOffre {
   partenaireId: string;
+  type: TypeOffre;
   titre: string;
   ville: string;
-  description: string;
-  prixNuitCents: number;
-  capaciteMax: number;
+  prix: number;
 }
 
-export function publierOffre(input: PublicationOffre): Offre {
-  if (!input.titre.trim()) throw new ErreurMetier("Le titre de l'offre est obligatoire.");
-  if (!input.ville.trim()) throw new ErreurMetier("La ville est obligatoire.");
-  if (!Number.isInteger(input.prixNuitCents) || input.prixNuitCents <= 0)
-    throw new ErreurMetier("Le prix par nuit doit être positif.");
-  if (!Number.isInteger(input.capaciteMax) || input.capaciteMax < 1 || input.capaciteMax > 20)
-    throw new ErreurMetier("La capacité doit être comprise entre 1 et 20 voyageurs.");
+export async function publierOffre(input: PublicationOffre): Promise<Offre> {
+  exigerUuid(input.partenaireId, "partenaireId");
+  if (!TYPES_OFFRE.includes(input.type))
+    throw new ErreurMetier("PARAMETRE_INVALIDE", "type doit valoir HEBERGEMENT ou ACTIVITE.");
+  if (!input.titre?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "Le titre est obligatoire.");
+  if (!input.ville?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "La ville est obligatoire.");
+  if (typeof input.prix !== "number" || !Number.isFinite(input.prix) || input.prix < 0)
+    throw new ErreurMetier("PARAMETRE_INVALIDE", "Le prix doit être un nombre positif ou nul.");
 
-  const offre: OffreRecord = {
-    id: newId("off"),
-    ...input,
-    titre: input.titre.trim(),
-    ville: input.ville.trim(),
-    statut: "PUBLIEE",
-    publieeLe: nowIso(),
-  };
-  offresTable.set(offre.id, offre);
-  return { ...offre };
+  return versOffre(
+    await offresRepo.inserer({
+      partenaire_id: input.partenaireId,
+      type_offre: input.type,
+      titre: input.titre.trim(),
+      ville: input.ville.trim(),
+      prix_nuit_ou_unite: arrondi2(input.prix),
+    }),
+  );
 }
 
-export function retirerOffre(offreId: string, partenaireId: string): void {
-  const offre = offresTable.get(offreId);
-  if (!offre || offre.partenaireId !== partenaireId)
-    throw new ErreurMetier("Offre introuvable pour ce partenaire.");
-  offre.statut = "RETIREE";
+export async function desactiverOffre(offreId: string, partenaireId: string): Promise<Offre> {
+  const r = await offresRepo.desactiver(exigerUuid(offreId, "offreId"), exigerUuid(partenaireId, "partenaireId"));
+  if (!r) throw new ErreurMetier("OFFRE_INTROUVABLE", "Offre introuvable pour ce partenaire.", 404);
+  return versOffre(r);
 }
 
-/** Used by Réservation: returns only offers that can still be booked. */
-export function lireOffre(offreId: string): Offre | null {
-  const offre = offresTable.get(offreId);
-  return offre && offre.statut === "PUBLIEE" ? { ...offre } : null;
+/** "lit l'offre" (Réservation): only active offers can be booked. */
+export async function lireOffreReservable(offreId: string): Promise<Offre | null> {
+  const r = await offresRepo.parId(exigerUuid(offreId, "offreId"));
+  return r && r.actif ? versOffre(r) : null;
 }
 
-export function rechercherOffres(filtre: { ville?: string; voyageurs?: number } = {}): Offre[] {
-  return [...offresTable.values()]
-    .filter((o) => o.statut === "PUBLIEE")
-    .filter((o) => !filtre.ville || o.ville.toLowerCase().includes(filtre.ville.toLowerCase()))
-    .filter((o) => !filtre.voyageurs || o.capaciteMax >= filtre.voyageurs)
-    .map((o) => ({ ...o }));
+/** Any offer, including deactivated ones (history, display of past bookings). */
+export async function lireOffre(offreId: string): Promise<Offre | null> {
+  const r = await offresRepo.parId(exigerUuid(offreId, "offreId"));
+  return r ? versOffre(r) : null;
+}
+
+export async function rechercherOffres(f: { ville?: string; type?: TypeOffre } = {}): Promise<Offre[]> {
+  if (f.type && !TYPES_OFFRE.includes(f.type))
+    throw new ErreurMetier("PARAMETRE_INVALIDE", "type doit valoir HEBERGEMENT ou ACTIVITE.");
+  return (await offresRepo.rechercher({ ...f, actifSeulement: true })).map(versOffre);
+}
+
+export async function listerOffresDuPartenaire(partenaireId: string): Promise<Offre[]> {
+  return (await offresRepo.rechercher({ partenaireId: exigerUuid(partenaireId, "partenaireId"), actifSeulement: false })).map(versOffre);
 }

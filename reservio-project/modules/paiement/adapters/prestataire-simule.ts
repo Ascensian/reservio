@@ -1,19 +1,17 @@
-import { newId } from "../../shared/kernel";
 import type { PrestatairePaiementGateway } from "../ports";
 
-/** Seuil au-delà duquel le prestataire simulé refuse le paiement (pour tester le cas d'échec). */
-export const PLAFOND_SIMULE_CENTS = 300_000;
+/** The simulated provider refuses any payment above this amount (to test the failure case). */
+export const PLAFOND_SIMULE_EUROS = 3000;
 
-/**
- * Simulated provider for development and demos.
- * Replace it with a real adapter (e.g. Stripe) without touching the domain.
- */
+/** Development adapter. Swap it for a Stripe adapter in modules/bootstrap.ts. */
 export const prestataireSimule: PrestatairePaiementGateway = {
-  async capturer({ montantCents }) {
-    if (montantCents > PLAFOND_SIMULE_CENTS) return { ok: false, motif: "Plafond de la carte dépassé (simulation)." };
-    return { ok: true, referencePrestataire: newId("psp") };
+  nom: "SIMULE",
+  async capturer({ montant }) {
+    if (montant > PLAFOND_SIMULE_EUROS)
+      return { ok: false, motif: `Paiement refusé : plafond de ${PLAFOND_SIMULE_EUROS} € dépassé (simulation).` };
+    return { ok: true, referenceExterne: `pi_sim_${crypto.randomUUID().replace(/-/g, "")}` };
   },
-  async rembourser(ref, montantCents) {
-    console.info(`[prestataire-simulé] remboursement ${montantCents} cts sur ${ref}`);
+  async rembourser(ref, montant) {
+    console.info(`[prestataire-simulé] remboursement de ${montant} € sur ${ref}`);
   },
 };

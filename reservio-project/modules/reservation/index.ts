@@ -2,162 +2,219 @@
  * RÉSERVATION module (the core), public interface.
  *  - reads the offer from Catalogue (interface call)
  *  - pays through PaiementPort (port)
- *  - publishes ReservationConfirmee (event)
+ *  - publishes ReservationConfirmee / ReservationAnnulee (events)
+ *
+ * Business rules from message.txt:
+ *  R1 one booking per offer and night (reservation.nuitees_bloquees, UNIQUE)
+ *  R2 EN_ATTENTE expires 15 minutes after creation if unpaid
+ *  R3 price copied and frozen at booking time
+ *  R4 cancellation: 0 % penalty more than 48h before the start, 50 % within 48h
  */
 import * as catalogue from "../catalogue";
 import { eventBus } from "../shared/event-bus";
-import { ErreurMetier, newId, nowIso } from "../shared/kernel";
+import {
+  ajouterJours, arrondi2, aujourdhuiParis, ErreurMetier, exigerJour, exigerUuid, joursEntre,
+} from "../shared/kernel";
 import type { ReservationAnnulee, ReservationConfirmee } from "./events";
-import { deps, reservationsTable, type ReservationRecord, type StatutReservation } from "./internal";
-import type { PaiementPort } from "./ports";
+import { deps, reservationsRepo, type ReservationRow, type StatutReservation } from "./internal";
+import type { PaiementPort, ResultatPaiement } from "./ports";
 
-export type { PaiementPort, DemandePaiement, ResultatPaiement } from "./ports";
-export type { ReservationConfirmee, ReservationAnnulee } from "./events";
+export type { PaiementPort, ResultatPaiement } from "./ports";
+export type { ReservationAnnulee, ReservationConfirmee } from "./events";
 export type { StatutReservation };
-export type Reservation = Readonly<ReservationRecord>;
 
+/** Longest stay that can be booked at once (protects the night locks from abuse). */
 export const DUREE_MAX_NUITS = 30;
-/** Full refund if cancelled at least this many days before arrival. */
-export const DELAI_ANNULATION_GRATUITE_JOURS = 7;
 
-const JOUR_MS = 86_400_000;
-const parseJour = (iso: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso)))
-    throw new ErreurMetier(`Date invalide : ${iso}`);
-  return Date.parse(`${iso}T00:00:00Z`);
-};
-const aujourdhui = () => Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
-
-/** First arrival date the booking rules accept (today), as YYYY-MM-DD. */
-export function premiereDateArrivee(): string {
-  return new Date().toISOString().slice(0, 10);
+export interface Reservation {
+  id: string;
+  clientId: string;
+  offreId: string;
+  dateDebut: string;
+  dateFin: string;
+  nuits: number;
+  prixUnitaireFige: number;
+  montantTotal: number;
+  statut: StatutReservation;
+  expireLe: string;
+  annuleeLe: string | null;
+  penaliteAnnulation: number;
+  creeLe: string;
 }
+
+const versReservation = (r: ReservationRow): Reservation => ({
+  id: r.id,
+  clientId: r.client_id,
+  offreId: r.offre_id,
+  dateDebut: r.date_debut,
+  dateFin: r.date_fin,
+  nuits: joursEntre(r.date_debut, r.date_fin),
+  prixUnitaireFige: Number(r.prix_unitaire_fige),
+  montantTotal: Number(r.montant_total),
+  statut: r.statut,
+  expireLe: r.expire_le,
+  annuleeLe: r.annulee_le,
+  penaliteAnnulation: Number(r.penalite_annulation ?? 0),
+  creeLe: r.cree_le,
+});
 
 export function configurerReservation(d: { paiement: PaiementPort }) {
   deps.paiement = d.paiement;
 }
 
-export interface CommandeReservation {
-  clientId: string;
-  contact: { nom: string; email: string };
-  offreId: string;
-  dateArrivee: string;
-  dateDepart: string;
-  voyageurs: number;
+function paiementPort(): PaiementPort {
+  if (!deps.paiement) throw new Error("Réservation: PaiementPort is not configured (see modules/bootstrap.ts).");
+  return deps.paiement;
 }
 
-export async function reserver(cmd: CommandeReservation): Promise<Reservation> {
-  if (!deps.paiement) throw new Error("Réservation : PaiementPort non configuré.");
+async function exigerReservation(id: string): Promise<ReservationRow> {
+  const r = await reservationsRepo.parId(exigerUuid(id, "reservationId"));
+  if (!r) throw new ErreurMetier("RESERVATION_INTROUVABLE", "Réservation introuvable.", 404);
+  return r;
+}
 
-  // 1. Read the offer through Catalogue's interface.
-  const offre = catalogue.lireOffre(cmd.offreId);
-  if (!offre) throw new ErreurMetier("Cette offre n'existe pas ou n'est plus disponible.");
+export interface DemandeReservation {
+  clientId: string;
+  offreId: string;
+  dateDebut: string;
+  /** Required for HEBERGEMENT. Ignored for ACTIVITE (always dateDebut + 1 day). */
+  dateFin?: string;
+}
 
-  // 2. Business rules.
-  const arrivee = parseJour(cmd.dateArrivee);
-  const depart = parseJour(cmd.dateDepart);
-  if (arrivee < aujourdhui()) throw new ErreurMetier("La date d'arrivée est déjà passée.");
-  const nuits = Math.round((depart - arrivee) / JOUR_MS);
-  if (nuits < 1) throw new ErreurMetier("Le départ doit être au moins un jour après l'arrivée.");
-  if (nuits > DUREE_MAX_NUITS) throw new ErreurMetier(`Un séjour dure au maximum ${DUREE_MAX_NUITS} nuits.`);
-  if (!Number.isInteger(cmd.voyageurs) || cmd.voyageurs < 1)
-    throw new ErreurMetier("Il faut au moins un voyageur.");
-  if (cmd.voyageurs > offre.capaciteMax)
-    throw new ErreurMetier(`Cette offre accueille au maximum ${offre.capaciteMax} voyageurs.`);
+/** Step 1: creates an EN_ATTENTE booking and locks its nights for 15 minutes (R1, R2, R3). */
+export async function creerReservation(d: DemandeReservation): Promise<Reservation> {
+  const clientId = exigerUuid(d.clientId, "clientId");
+  const offre = await catalogue.lireOffreReservable(exigerUuid(d.offreId, "offreId"));
+  if (!offre) throw new ErreurMetier("OFFRE_INDISPONIBLE", "Cette offre n'existe pas ou n'est plus active.", 404);
 
-  // 3. Availability: the whole place is booked, so no overlap with another active booking.
-  const chevauche = [...reservationsTable.values()].some(
-    (r) =>
-      r.offreId === offre.id &&
-      (r.statut === "CONFIRMEE" || r.statut === "EN_ATTENTE_PAIEMENT") &&
-      parseJour(r.dateArrivee) < depart &&
-      arrivee < parseJour(r.dateDepart),
-  );
-  if (chevauche) throw new ErreurMetier("Ces dates ne sont plus disponibles pour cette offre.");
+  const dateDebut = exigerJour(d.dateDebut, "dateDebut");
+  if (dateDebut < aujourdhuiParis())
+    throw new ErreurMetier("DATES_INVALIDES", "La date de début est déjà passée.");
 
-  const reservation: ReservationRecord = {
-    id: newId("res"),
-    clientId: cmd.clientId,
-    contact: cmd.contact,
-    offreId: offre.id,
-    offreTitre: offre.titre,
-    ville: offre.ville,
-    prixNuitCents: offre.prixNuitCents,
-    dateArrivee: cmd.dateArrivee,
-    dateDepart: cmd.dateDepart,
-    nuits,
-    voyageurs: cmd.voyageurs,
-    montantCents: nuits * offre.prixNuitCents,
-    statut: "EN_ATTENTE_PAIEMENT",
-    creeLe: nowIso(),
-  };
-  reservationsTable.set(reservation.id, reservation);
+  // An activity is booked for one day, locked like a night.
+  const dateFin = offre.type === "ACTIVITE" ? ajouterJours(dateDebut, 1) : exigerJour(d.dateFin, "dateFin");
+  const nuits = joursEntre(dateDebut, dateFin);
+  if (nuits < 1) throw new ErreurMetier("DATES_INVALIDES", "La date de fin doit être après la date de début.");
+  if (nuits > DUREE_MAX_NUITS)
+    throw new ErreurMetier("DATES_INVALIDES", `Une réservation couvre au maximum ${DUREE_MAX_NUITS} nuits.`);
 
-  // 4. Pay through the port.
-  const resultat = await deps.paiement.payer({
-    reservationId: reservation.id,
-    montantCents: reservation.montantCents,
-    devise: "EUR",
-    payeurEmail: cmd.contact.email,
-  });
+  const row = await reservationsRepo.creer({ clientId, offreId: offre.id, dateDebut, dateFin, prixUnitaire: offre.prix });
+  return versReservation(row);
+}
 
-  if (resultat.statut === "REFUSE") {
-    reservation.statut = "PAIEMENT_REFUSE";
-    reservation.motifRefus = resultat.motif;
-    return { ...reservation };
+export interface ResultatPaiementReservation {
+  reservation: Reservation;
+  paiement: ResultatPaiement;
+}
+
+/**
+ * Confirms a booking that has just been paid.
+ * A technical error (timeout, lost connection) doesn't say whether the database confirmed it or not,
+ * so we retry, then read the real status. We refund only when the booking is definitely lost.
+ * If the database stays unreachable, we throw WITHOUT refunding: calling the payment again
+ * resumes here, and the client isn't charged twice.
+ */
+async function confirmerApresPaiement(id: string, montant: number): Promise<ReservationRow> {
+  try {
+    return await reservationsRepo.confirmer(id);
+  } catch (err) {
+    if (!(err instanceof ErreurMetier)) {
+      try {
+        return await reservationsRepo.confirmer(id);
+      } catch (err2) {
+        if (!(err2 instanceof ErreurMetier)) throw err2;
+      }
+    }
   }
+  // The database refused: either an earlier attempt already confirmed it, or it expired / was cancelled.
+  const actuelle = await exigerReservation(id);
+  if (actuelle.statut === "CONFIRMEE") return actuelle;
+  await paiementPort().annuler({ reservationId: id, montantRembourse: montant, penalite: 0 });
+  throw new ErreurMetier(
+    "RESERVATION_NON_CONFIRMABLE",
+    "La réservation a expiré ou a été annulée pendant le paiement. Le paiement est remboursé.",
+    409,
+  );
+}
 
-  reservation.statut = "CONFIRMEE";
-  reservation.transactionId = resultat.transactionId;
+/**
+ * Step 2: pays an EN_ATTENTE booking.
+ * - success: CONFIRMEE + ReservationConfirmee event
+ * - failure: stays EN_ATTENTE, so the client can retry until it expires (R2)
+ */
+export async function payerReservation(id: string): Promise<ResultatPaiementReservation> {
+  await reservationsRepo.expirer();
+  const r = await exigerReservation(id);
+  const port = paiementPort();
+  const montant = Number(r.montant_total);
+  if (r.statut === "EXPIREE") {
+    // Paid, but the confirmation was interrupted until it expired: give the money back.
+    await port.annuler({ reservationId: r.id, montantRembourse: montant, penalite: 0 });
+    throw new ErreurMetier("RESERVATION_EXPIREE", "Le délai de paiement de 15 minutes est dépassé.", 409);
+  }
+  if (r.statut !== "EN_ATTENTE")
+    throw new ErreurMetier("RESERVATION_NON_PAYABLE", `Réservation déjà ${r.statut.toLowerCase()}.`, 409);
 
-  // 5. Publish the event (Notifications listens to it).
+  const paiement = await port.payer({ reservationId: r.id, montant });
+  if (paiement.statut === "ECHEC") return { reservation: versReservation(r), paiement };
+
+  const confirmee = await confirmerApresPaiement(r.id, montant);
+
+  const offre = await catalogue.lireOffre(confirmee.offre_id);
   const event: ReservationConfirmee = {
     type: "ReservationConfirmee",
-    occurredAt: nowIso(),
-    reservationId: reservation.id,
-    offreTitre: reservation.offreTitre,
-    ville: reservation.ville,
-    contact: reservation.contact,
-    dateArrivee: reservation.dateArrivee,
-    dateDepart: reservation.dateDepart,
-    nuits: reservation.nuits,
-    voyageurs: reservation.voyageurs,
-    montantCents: reservation.montantCents,
+    occurredAt: new Date().toISOString(),
+    reservationId: confirmee.id,
+    clientId: confirmee.client_id,
+    offreId: confirmee.offre_id,
+    partenaireId: offre?.partenaireId ?? "",
+    offreTitre: offre?.titre ?? "Offre",
+    ville: offre?.ville ?? "",
+    dateDebut: confirmee.date_debut,
+    dateFin: confirmee.date_fin,
+    montantTotal: Number(confirmee.montant_total),
   };
   await eventBus.publish(event);
 
-  return { ...reservation };
+  return { reservation: versReservation(confirmee), paiement };
 }
 
-export async function annuler(reservationId: string): Promise<Reservation> {
-  if (!deps.paiement) throw new Error("Réservation : PaiementPort non configuré.");
-  const r = reservationsTable.get(reservationId);
-  if (!r) throw new ErreurMetier("Réservation introuvable.");
-  if (r.statut !== "CONFIRMEE") throw new ErreurMetier("Seule une réservation confirmée peut être annulée.");
+/** R4: cancels a booking. Paid bookings are refunded minus the penalty. */
+export async function annulerReservation(id: string): Promise<Reservation> {
+  const avant = await exigerReservation(id);
+  const apres = await reservationsRepo.annuler(avant.id);
 
-  const joursAvantArrivee = (parseJour(r.dateArrivee) - aujourdhui()) / JOUR_MS;
-  if (joursAvantArrivee < 0) throw new ErreurMetier("Le séjour a déjà commencé.");
-  const rembourse = joursAvantArrivee >= DELAI_ANNULATION_GRATUITE_JOURS ? r.montantCents : 0;
+  const penalite = Number(apres.penalite_annulation ?? 0);
+  const aRembourser = arrondi2(Number(apres.montant_total) - penalite);
+  // Paiement knows whether money was taken: an EN_ATTENTE booking may be paid but not confirmed yet.
+  const etaitPayee = await paiementPort().annuler({ reservationId: apres.id, montantRembourse: aRembourser, penalite });
+  const montantRembourse = etaitPayee ? aRembourser : 0;
+  if (!etaitPayee && avant.statut === "CONFIRMEE")
+    console.error(`[reservation] ${apres.id} was CONFIRMEE but has no payment to refund`);
 
-  if (rembourse > 0 && r.transactionId) await deps.paiement.rembourser(r.transactionId, rembourse);
-  r.statut = "ANNULEE";
-  r.annuleeLe = nowIso();
-
+  const offre = await catalogue.lireOffre(apres.offre_id);
   const event: ReservationAnnulee = {
     type: "ReservationAnnulee",
-    occurredAt: nowIso(),
-    reservationId: r.id,
-    offreTitre: r.offreTitre,
-    contact: r.contact,
-    montantRembourseCents: rembourse,
+    occurredAt: new Date().toISOString(),
+    reservationId: apres.id,
+    clientId: apres.client_id,
+    offreTitre: offre?.titre ?? "Offre",
+    etaitPayee,
+    penalite,
+    montantRembourse,
+    dernierSejourClient: await reservationsRepo.dernierSejour(apres.client_id),
   };
   await eventBus.publish(event);
-  return { ...r };
+
+  return versReservation(apres);
 }
 
-export function listerReservations(filtre: { clientId?: string } = {}): Reservation[] {
-  return [...reservationsTable.values()]
-    .filter((r) => !filtre.clientId || r.clientId === filtre.clientId)
-    .sort((a, b) => b.creeLe.localeCompare(a.creeLe))
-    .map((r) => ({ ...r }));
+export async function lireReservation(id: string): Promise<Reservation> {
+  await reservationsRepo.expirer();
+  return versReservation(await exigerReservation(id));
+}
+
+export async function listerReservationsClient(clientId: string): Promise<Reservation[]> {
+  await reservationsRepo.expirer();
+  return (await reservationsRepo.parClient(exigerUuid(clientId, "clientId"))).map(versReservation);
 }

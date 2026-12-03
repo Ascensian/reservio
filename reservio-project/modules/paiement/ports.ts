@@ -1,7 +1,9 @@
-/** Outgoing port toward the external payment provider (Stripe, PayPlug, ...). */
+/** Outgoing port toward the external payment provider (Stripe, Weero, ...). R6: no card data ever passes here. */
 export interface PrestatairePaiementGateway {
-  capturer(req: { montantCents: number; devise: "EUR"; reference: string; email: string }): Promise<
-    { ok: true; referencePrestataire: string } | { ok: false; motif: string }
+  /** Stored in paiement.transactions.prestataire. */
+  readonly nom: string;
+  capturer(req: { montant: number; reference: string }): Promise<
+    { ok: true; referenceExterne: string } | { ok: false; motif: string }
   >;
-  rembourser(referencePrestataire: string, montantCents: number): Promise<void>;
+  rembourser(referenceExterne: string, montant: number): Promise<void>;
 }

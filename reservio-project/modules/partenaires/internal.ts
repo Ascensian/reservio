@@ -1,12 +1,25 @@
-// INTERNAL to the Partenaires module.
-import { singleton } from "../shared/kernel";
+// INTERNAL to Partenaires: the only code that touches the `partenaires` schema.
+import { db, verifier } from "../shared/db";
 
-export interface PartenaireRecord {
+export interface CompteRow {
   id: string;
-  raisonSociale: string;
-  email: string;
-  siret: string;
-  inscritLe: string;
+  raison_sociale: string;
+  email_contact: string;
+  iban_masque: string | null;
+  taux_commission: number;
+  cree_le: string;
 }
 
-export const partenairesTable = singleton("partenaires.partenaires", () => new Map<string, PartenaireRecord>());
+const comptes = () => db("partenaires").from("comptes");
+
+export const comptesRepo = {
+  async inserer(c: Pick<CompteRow, "raison_sociale" | "email_contact" | "iban_masque">) {
+    return verifier<CompteRow>(await comptes().insert(c).select().single());
+  },
+  async parId(id: string) {
+    return verifier<CompteRow | null>(await comptes().select().eq("id", id).maybeSingle());
+  },
+  async lister() {
+    return verifier<CompteRow[]>(await comptes().select().order("raison_sociale"));
+  },
+};

@@ -161,11 +161,10 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- OPTIONAL scheduled jobs (enable the pg_cron extension in Supabase first).
+-- OPTIONAL scheduled job (the R7 purge is scheduled in 003). Enable the pg_cron extension first.
 -- The API already runs the expiry before every booking and payment, so this is only a safety net.
 -- ---------------------------------------------------------------------------
 -- SELECT cron.schedule('reservio-expirations', '* * * * *', $$SELECT reservation.expirer_reservations()$$);
--- SELECT cron.schedule('reservio-purge-rgpd',  '0 3 * * *', $$SELECT clients.purger_clients_inactifs()$$);
 
 -- Tells the Supabase API (PostgREST) to reload, so it sees the new functions right away.
 NOTIFY pgrst, 'reload schema';

@@ -1,24 +1,28 @@
 import type { DomainEvent } from "../shared/event-bus";
 
-/** Published by Réservation, consumed by Notifications (dashed arrow). */
+/** Published by Réservation once a booking is paid. */
 export interface ReservationConfirmee extends DomainEvent {
   type: "ReservationConfirmee";
   reservationId: string;
+  clientId: string;
+  offreId: string;
+  partenaireId: string;
   offreTitre: string;
   ville: string;
-  contact: { nom: string; email: string };
-  dateArrivee: string;
-  dateDepart: string;
-  nuits: number;
-  voyageurs: number;
-  montantCents: number;
+  dateDebut: string;
+  dateFin: string;
+  montantTotal: number;
 }
 
-/** Extension beyond the V1 diagram: lets Notifications tell the client about a cancellation. */
+/** Published by Réservation when a booking is cancelled (extension of the V1 diagram). */
 export interface ReservationAnnulee extends DomainEvent {
   type: "ReservationAnnulee";
   reservationId: string;
+  clientId: string;
   offreTitre: string;
-  contact: { nom: string; email: string };
-  montantRembourseCents: number;
+  etaitPayee: boolean;
+  penalite: number;
+  montantRembourse: number;
+  /** R7: end date of the client's latest booking still CONFIRMEE, or null if none is left. */
+  dernierSejourClient: string | null;
 }

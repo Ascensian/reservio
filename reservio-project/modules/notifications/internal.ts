@@ -1,19 +1,26 @@
-// INTERNAL to the Notifications module.
+// INTERNAL to Notifications: the only code that touches the `notifications` schema.
+import { db, verifier } from "../shared/db";
 import { singleton } from "../shared/kernel";
 import type { MessageriePort } from "./ports";
 
-export interface NotificationRecord {
+export interface EnvoiRow {
   id: string;
-  evenement: string;
-  canal: "EMAIL";
-  destinataire: string;
-  sujet: string;
-  corps: string;
-  statut: "ENVOYEE" | "ECHEC";
-  messageId?: string;
-  erreur?: string;
-  creeLe: string;
+  destinataire_id: string;
+  canal: "EMAIL" | "SMS";
+  evenement_source: string;
+  statut_envoi: string;
+  cree_le: string;
 }
 
-export const notificationsTable = singleton("notifications.notifications", () => new Map<string, NotificationRecord>());
+const envois = () => db("notifications").from("historique_envois");
+
+export const envoisRepo = {
+  async journaliser(e: Pick<EnvoiRow, "destinataire_id" | "canal" | "evenement_source" | "statut_envoi">) {
+    verifier(await envois().insert(e));
+  },
+  async parDestinataire(id: string) {
+    return verifier<EnvoiRow[]>(await envois().select().eq("destinataire_id", id).order("cree_le", { ascending: false }));
+  },
+};
+
 export const deps = singleton("notifications.deps", () => ({ messagerie: null as MessageriePort | null }));
