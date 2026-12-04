@@ -1,10 +1,7 @@
 "use client";
 
-/**
- * Demo session: who is using the app, kept in this browser (localStorage).
- * It is NOT authentication. Everything else comes from the API.
- */
 import { useSyncExternalStore } from "react";
+import { envoyer, lire } from "@/app/client/lib/api";
 
 export type Role = "client" | "partenaire";
 
@@ -15,59 +12,81 @@ export interface Session {
   email: string;
 }
 
-const CLE = "reservio.session";
+const CLE = "reservio.session.changed";
 const abonnes = new Set<() => void>();
-let brut: string | null = null;
-let session: Session | null = null;
-let memoire: string | null = null; // used when the browser blocks localStorage
+let session: Session | null | undefined;
+let erreur: string | null = null;
+let chargement = false;
+let version = 0;
 
-function stockage(): string | null {
-  try {
-    return localStorage.getItem(CLE);
-  } catch {
-    return memoire;
-  }
+function prevenir() {
+  abonnes.forEach((abonne) => abonne());
 }
 
-function instantane(): Session | null {
-  const actuel = stockage();
-  if (actuel !== brut) {
-    brut = actuel;
-    try {
-      session = actuel ? (JSON.parse(actuel) as Session) : null;
-    } catch {
-      session = null;
+async function actualiser() {
+  const actuelle = ++version;
+  chargement = true;
+  try {
+    const resultat = await lire<Session | null>("/session");
+    if (actuelle !== version) return;
+    session = resultat;
+    erreur = null;
+  } catch (err) {
+    if (actuelle !== version) return;
+    console.error("[session] Impossible de vérifier la session", err);
+    session = null;
+    erreur = "Impossible de vérifier la session. Actualisez la page.";
+  } finally {
+    if (actuelle === version) {
+      chargement = false;
+      prevenir();
     }
   }
-  return session;
 }
 
-function abonner(prevenir: () => void) {
-  abonnes.add(prevenir);
-  window.addEventListener("storage", prevenir); // login/logout in another tab
+function changementExterne(e: StorageEvent) {
+  if (e.key === CLE) void actualiser();
+}
+
+function abonner(abonne: () => void) {
+  if (abonnes.size === 0) window.addEventListener("storage", changementExterne);
+  abonnes.add(abonne);
+  if (session === undefined && !chargement) void actualiser();
   return () => {
-    abonnes.delete(prevenir);
-    window.removeEventListener("storage", prevenir);
+    abonnes.delete(abonne);
+    if (abonnes.size === 0) window.removeEventListener("storage", changementExterne);
   };
 }
 
-function enregistrer(valeur: string | null) {
-  memoire = valeur;
+function notifierAutresOnglets() {
   try {
-    if (valeur) localStorage.setItem(CLE, valeur);
-    else localStorage.removeItem(CLE);
-  } catch {
-    /* memory only */
+    localStorage.setItem(CLE, crypto.randomUUID());
+  } catch (err) {
+    console.error("[session] Synchronisation entre onglets indisponible", err);
   }
-  abonnes.forEach((prevenir) => prevenir());
 }
 
-export const ouvrirSession = (s: Session) =>
-  enregistrer(JSON.stringify({ role: s.role, id: s.id, nom: s.nom, email: s.email }));
-export const fermerSession = () => enregistrer(null);
+export function ouvrirSession(valeur: Session) {
+  version++;
+  chargement = false;
+  session = valeur;
+  erreur = null;
+  prevenir();
+  notifierAutresOnglets();
+}
+
+export async function fermerSession() {
+  await envoyer("/deconnexion");
+  version++;
+  chargement = false;
+  session = null;
+  erreur = null;
+  prevenir();
+  notifierAutresOnglets();
+}
 
 const inconnue = () => undefined;
-
-/** undefined = not known yet (server render), null = logged out. */
 export const useSession = (): Session | null | undefined =>
-  useSyncExternalStore<Session | null | undefined>(abonner, instantane, inconnue);
+  useSyncExternalStore(abonner, () => session, inconnue);
+export const useSessionErreur = (): string | null =>
+  useSyncExternalStore(abonner, () => erreur, () => null);

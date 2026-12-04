@@ -1,5 +1,54 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Passerelle API
+
+Le proxy Next.js est le point d'entrée de l'API sur `/api/*`. Il traite les
+requêtes avant les routes métier, applique CORS et ajoute `X-Request-Id` aux
+réponses ; les anciens chemins `/server/api/*` ne sont plus exposés. L'authentification et l'autorisation restent
+vérifiées dans les routes. Cette passerelle intégrée ne limite pas le débit et
+ne remplace pas un service de gateway dédié. Voir `docs/API.md`.
+
+Pour exécuter les tests unitaires (passerelle, composants et logique métier),
+sans serveur ni base de données :
+
+```bash
+npm run test:unit
+```
+
+Pour lancer uniquement les tests des composants : `npm run test:components`.
+
+Pour tester la règle SQL d'annulation, utiliser uniquement une base PostgreSQL
+de test isolée avec les schémas 001, 002 et 004 déjà appliqués :
+
+```bash
+psql "$DATABASE_URL_TEST" -v ON_ERROR_STOP=1 -f tests/annulation.sql
+```
+
+## Authentification Supabase
+
+Configurer `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et
+`SUPABASE_SECRET_KEY` dans `.env.local`. La clé secrète doit rester côté serveur.
+Appliquer les schémas de `app/supabase/schemas/` et leurs règles de sécurité.
+Pour une base existante, appliquer `004_penalites_annulation.sql` dans l'éditeur
+SQL Supabase afin d'activer les nouveaux frais d'annulation.
+
+L'inscription immédiate utilise Supabase Auth : désactiver « Confirm email »
+dans les réglages du fournisseur Email sur le tableau de bord Supabase. Sans ce
+réglage, l'inscription est bloquée avant la création du compte. Sans vérification
+email, une personne peut s'inscrire avec l'adresse d'un tiers : ce mode est
+réservé à la démonstration, pas à une mise en production.
+
+Les nouveaux comptes utilisent l'identifiant de leur utilisateur Supabase Auth
+comme identifiant de profil. Les anciens profils de démonstration ne sont pas
+récupérés. Les JWT sont stockés en cookies HTTP-only ; Supabase gère les mots de
+passe. Les endpoints et leurs autorisations sont décrits dans `docs/API.md`.
+Pour tester les parcours d'authentification avec un Supabase simulé :
+
+```bash
+npm run build
+node --test tests/auth-access.test.mjs
+```
+
 ## Getting Started
 
 First, run the development server:

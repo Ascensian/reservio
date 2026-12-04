@@ -5,8 +5,6 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
-  // The API lives in app/server/api but keeps its public URL, /api (docs/API.md, proxy.ts).
-  rewrites: async () => [{ source: "/api/:path*", destination: "/server/api/:path*" }],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

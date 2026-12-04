@@ -13,7 +13,7 @@ export interface CompteRow {
 const comptes = () => db("partenaires").from("comptes");
 
 export const comptesRepo = {
-  async inserer(c: Pick<CompteRow, "raison_sociale" | "email_contact" | "iban_masque">) {
+  async inserer(c: Pick<CompteRow, "raison_sociale" | "email_contact" | "iban_masque"> & Partial<Pick<CompteRow, "id">>) {
     return verifier<CompteRow>(await comptes().insert(c).select().single());
   },
   async parId(id: string) {
