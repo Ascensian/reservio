@@ -1,24 +1,21 @@
 /**
- * CATALOGUE module, public interface.
- * - Partenaires PUBLISHES offers here ("publie l'offre").
- * - Réservation READS offers here ("lit l'offre").
+ * CATALOGUE module, public interface: the search (ADR-003, CQRS).
+ * It owns no data: its tables are copies, only written by the events of Partenaires (offers)
+ * and Réservation (booked nights). They can lag behind by a moment: Réservation has the last word on dates (R1).
+ *
+ * services/catalogue does the same job on Elasticsearch. When the API Gateway runs, it sends the search there
+ * and comes back to this module if that service is down.
  */
-import { arrondi2, ErreurMetier, exigerUuid } from "../shared/kernel";
-import { offresRepo, type OffreRow, type TypeOffre } from "./internal";
+import type { Offre, OffreEvenement, TypeOffre } from "../partenaires";
+import type { NuiteesEvenement } from "../reservation";
+import { eventBus } from "../shared/event-bus";
+import { ajouterJours, ErreurMetier, exigerJour, exigerUuid, joursEntre } from "../shared/kernel";
+import { nuiteesRepo, offresRepo, type OffreRow } from "./internal";
 
-export type { TypeOffre };
+export type { Offre, TypeOffre };
 
-export interface Offre {
-  id: string;
-  partenaireId: string;
-  type: TypeOffre;
-  titre: string;
-  ville: string;
-  /** Price per night (HEBERGEMENT) or per unit (ACTIVITE), in euros. */
-  prix: number;
-  actif: boolean;
-  misAJourLe: string;
-}
+/** Longest stay that can be searched, same as DUREE_MAX_NUITS in Réservation. */
+const DUREE_MAX_NUITS = 30;
 
 const versOffre = (r: OffreRow): Offre => ({
   id: r.id,
@@ -31,60 +28,63 @@ const versOffre = (r: OffreRow): Offre => ({
   misAJourLe: r.mis_a_jour_le,
 });
 
-export const TYPES_OFFRE: readonly TypeOffre[] = ["HEBERGEMENT", "ACTIVITE"];
-
-export interface PublicationOffre {
-  partenaireId: string;
-  type: TypeOffre;
-  titre: string;
-  ville: string;
-  prix: number;
-}
-
-export async function publierOffre(input: PublicationOffre): Promise<Offre> {
-  exigerUuid(input.partenaireId, "partenaireId");
-  if (!TYPES_OFFRE.includes(input.type))
-    throw new ErreurMetier("PARAMETRE_INVALIDE", "type doit valoir HEBERGEMENT ou ACTIVITE.");
-  if (!input.titre?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "Le titre est obligatoire.");
-  if (!input.ville?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "La ville est obligatoire.");
-  if (typeof input.prix !== "number" || !Number.isFinite(input.prix) || input.prix < 0)
-    throw new ErreurMetier("PARAMETRE_INVALIDE", "Le prix doit être un nombre positif ou nul.");
-
-  return versOffre(
-    await offresRepo.inserer({
-      partenaire_id: input.partenaireId,
-      type_offre: input.type,
-      titre: input.titre.trim(),
-      ville: input.ville.trim(),
-      prix_nuit_ou_unite: arrondi2(input.prix),
-    }),
-  );
-}
-
-export async function desactiverOffre(offreId: string, partenaireId: string): Promise<Offre> {
-  const r = await offresRepo.desactiver(exigerUuid(offreId, "offreId"), exigerUuid(partenaireId, "partenaireId"));
-  if (!r) throw new ErreurMetier("OFFRE_INTROUVABLE", "Offre introuvable pour ce partenaire.", 404);
-  return versOffre(r);
-}
-
-/** "lit l'offre" (Réservation): only active offers can be booked. */
-export async function lireOffreReservable(offreId: string): Promise<Offre | null> {
-  const r = await offresRepo.parId(exigerUuid(offreId, "offreId"));
-  return r && r.actif ? versOffre(r) : null;
-}
-
-/** Any offer, including deactivated ones (history, display of past bookings). */
+/** Any offer, including withdrawn ones (history, display of past bookings). */
 export async function lireOffre(offreId: string): Promise<Offre | null> {
   const r = await offresRepo.parId(exigerUuid(offreId, "offreId"));
   return r ? versOffre(r) : null;
 }
 
-export async function rechercherOffres(f: { ville?: string; type?: TypeOffre } = {}): Promise<Offre[]> {
-  if (f.type && !TYPES_OFFRE.includes(f.type))
-    throw new ErreurMetier("PARAMETRE_INVALIDE", "type doit valoir HEBERGEMENT ou ACTIVITE.");
-  return (await offresRepo.rechercher({ ...f, actifSeulement: true })).map(versOffre);
+/** Raw query parameters of GET /api/offres. An empty value is ignored. */
+export interface CriteresRecherche {
+  /** Words from the title or the city, without regard to accents or case. */
+  q?: string | null;
+  ville?: string | null;
+  type?: string | null;
+  prixMin?: string | null;
+  prixMax?: string | null;
+  /** Only offers free on these dates. dateFin is the day of departure (dateDebut + 1 by default). */
+  dateDebut?: string | null;
+  dateFin?: string | null;
 }
 
-export async function listerOffresDuPartenaire(partenaireId: string): Promise<Offre[]> {
-  return (await offresRepo.rechercher({ partenaireId: exigerUuid(partenaireId, "partenaireId"), actifSeulement: false })).map(versOffre);
+function prix(valeur: string | null | undefined, champ: string): number | undefined {
+  if (!valeur) return undefined;
+  const n = Number(valeur);
+  if (!Number.isFinite(n) || n < 0) throw new ErreurMetier("PARAMETRE_INVALIDE", `${champ} doit être un nombre positif ou nul.`);
+  return n;
+}
+
+/** Active offers that match every criterion. */
+export async function rechercherOffres(c: CriteresRecherche = {}): Promise<Offre[]> {
+  if (c.type && c.type !== "HEBERGEMENT" && c.type !== "ACTIVITE")
+    throw new ErreurMetier("PARAMETRE_INVALIDE", "type doit valoir HEBERGEMENT ou ACTIVITE.");
+  if (c.dateFin && !c.dateDebut) throw new ErreurMetier("DATES_INVALIDES", "dateFin demande aussi dateDebut.");
+
+  const debut = c.dateDebut ? exigerJour(c.dateDebut, "dateDebut") : undefined;
+  const fin = debut && (c.dateFin ? exigerJour(c.dateFin, "dateFin") : ajouterJours(debut, 1));
+  if (debut && fin) {
+    const nuits = joursEntre(debut, fin);
+    if (nuits < 1) throw new ErreurMetier("DATES_INVALIDES", "La date de fin doit être après la date de début.");
+    if (nuits > DUREE_MAX_NUITS) throw new ErreurMetier("DATES_INVALIDES", `La recherche couvre au maximum ${DUREE_MAX_NUITS} nuits.`);
+  }
+
+  const rows = await offresRepo.rechercher({
+    p_q: c.q?.trim() || undefined,
+    p_ville: c.ville?.trim() || undefined,
+    p_type: c.type || undefined,
+    p_prix_min: prix(c.prixMin, "prixMin"),
+    p_prix_max: prix(c.prixMax, "prixMax"),
+    p_debut: debut,
+    p_fin: fin,
+  });
+  return rows.map(versOffre);
+}
+
+/** Subscribes the copies to the events that keep them up to date. */
+export function demarrerCatalogue() {
+  for (const type of ["OffrePubliee", "OffreRetiree"] as const)
+    eventBus.subscribe<OffreEvenement>(type, (e) => offresRepo.enregistrer(e));
+  eventBus.subscribe<NuiteesEvenement>("NuiteesBloquees", (e) => nuiteesRepo.bloquer(e.offreId, e.nuits));
+  eventBus.subscribe<NuiteesEvenement>("NuiteesLiberees", (e) => nuiteesRepo.liberer(e.offreId, e.nuits));
+  eventBus.subscribe<NuiteesEvenement>("NuiteesSynchronisees", (e) => nuiteesRepo.remplacer(e.offreId, e.nuits));
 }

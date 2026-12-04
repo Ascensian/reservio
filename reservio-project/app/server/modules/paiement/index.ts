@@ -5,7 +5,7 @@
  * - plans partner payouts: 15 % commission, transfer on the stay's end date + 2 days (R5)
  */
 import * as partenaires from "../partenaires";
-import type { PaiementPort, ReservationConfirmee } from "../reservation";
+import type { PaiementPort, ReservationAnnulee, ReservationConfirmee, ReservationExpiree } from "../reservation";
 import { eventBus } from "../shared/event-bus";
 import { ajouterJours, arrondi2, ErreurMetier, exigerUuid } from "../shared/kernel";
 import { reversementsRepo, transactionsRepo, type ReversementRow } from "./internal";
@@ -13,6 +13,36 @@ import type { PrestatairePaiementGateway } from "./ports";
 
 export type { PrestatairePaiementGateway };
 export { PLAFOND_SIMULE_EUROS } from "./adapters/prestataire-simule";
+
+/**
+ * Refunds a booking's payment, minus the penalty (R4). Does nothing if there is no payment left to refund.
+ * Can run twice: the payout comes first, and REMBOURSE is only written once everything else is done.
+ */
+async function annulerPaiement(psp: PrestatairePaiementGateway, reservationId: string, montantRembourse: number, penalite: number) {
+  const tx = await transactionsRepo.parReservation(reservationId);
+  if (!tx || tx.statut !== "SUCCES") return;
+  if (!tx.reference_externe_psp)
+    throw new Error(`Paiement: transaction ${tx.id} has no provider reference, cannot refund`);
+
+  await ajusterReversement(reservationId, penalite);
+  if (montantRembourse > 0) await psp.rembourser(tx.reference_externe_psp, montantRembourse);
+  // The schema has no "partially refunded" status: REMBOURSE also covers a 50 % refund.
+  await transactionsRepo.maj(tx.id, { statut: "REMBOURSE" });
+}
+
+/** R4 + R5: the partner keeps 85 % of the penalty, or nothing if there is no penalty. */
+async function ajusterReversement(reservationId: string, penalite: number) {
+  const rev = await reversementsRepo.parReservation(reservationId);
+  if (!rev || rev.statut !== "PLANIFIE") return;
+  if (penalite <= 0) return reversementsRepo.supprimer(rev.id);
+  const taux = Number(rev.commission_retenue) / Number(rev.montant_brut);
+  const commission = arrondi2(penalite * taux);
+  await reversementsRepo.maj(rev.id, {
+    montant_brut: penalite,
+    commission_retenue: commission,
+    montant_net_partenaire: arrondi2(penalite - commission),
+  });
+}
 
 export function creerPaiementAdapter(psp: PrestatairePaiementGateway): PaiementPort {
   return {
@@ -44,37 +74,15 @@ export function creerPaiementAdapter(psp: PrestatairePaiementGateway): PaiementP
       }
     },
 
-    async annuler({ reservationId, montantRembourse, penalite }) {
-      const tx = await transactionsRepo.parReservation(reservationId);
-      if (!tx || tx.statut !== "SUCCES") return false;
-      if (!tx.reference_externe_psp)
-        throw new Error(`Paiement: transaction ${tx.id} has no provider reference, cannot refund`);
-
-      if (montantRembourse > 0) await psp.rembourser(tx.reference_externe_psp, montantRembourse);
-      // The schema has no "partially refunded" status: REMBOURSE also covers a 50 % refund.
-      await transactionsRepo.maj(tx.id, { statut: "REMBOURSE" });
-
-      // R4 + R5: the partner keeps 85 % of the penalty, or nothing if there is no penalty.
-      const rev = await reversementsRepo.parReservation(reservationId);
-      if (!rev || rev.statut !== "PLANIFIE") return true;
-      if (penalite <= 0) {
-        await reversementsRepo.supprimer(rev.id);
-        return true;
-      }
-      const taux = Number(rev.commission_retenue) / Number(rev.montant_brut);
-      const commission = arrondi2(penalite * taux);
-      await reversementsRepo.maj(rev.id, {
-        montant_brut: penalite,
-        commission_retenue: commission,
-        montant_net_partenaire: arrondi2(penalite - commission),
-      });
-      return true;
+    async rembourser({ reservationId, montant }) {
+      await annulerPaiement(psp, reservationId, montant, 0);
     },
   };
 }
 
 /** R5: plans the partner payout once the booking is confirmed. */
 async function planifierReversement(e: ReservationConfirmee) {
+  if (await reversementsRepo.parReservation(e.reservationId)) return; // event delivered twice
   const taux = await partenaires.lireTauxCommission(e.partenaireId);
   const commission = arrondi2((e.montantTotal * taux) / 100);
   await reversementsRepo.inserer({
@@ -87,8 +95,13 @@ async function planifierReversement(e: ReservationConfirmee) {
   });
 }
 
-export function demarrerPaiement() {
+export function demarrerPaiement(psp: PrestatairePaiementGateway) {
   eventBus.subscribe<ReservationConfirmee>("ReservationConfirmee", planifierReversement);
+  eventBus.subscribe<ReservationAnnulee>("ReservationAnnulee", (e) =>
+    annulerPaiement(psp, e.reservationId, arrondi2(e.montantTotal - e.penalite), e.penalite),
+  );
+  // Paid, but never confirmed (e.g. the database was unreachable): give the money back.
+  eventBus.subscribe<ReservationExpiree>("ReservationExpiree", (e) => annulerPaiement(psp, e.reservationId, e.montantTotal, 0));
 }
 
 export interface Reversement {

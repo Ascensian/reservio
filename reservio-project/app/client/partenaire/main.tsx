@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import type { Offre, TypeOffre } from "@/modules/catalogue";
 import type { Reversement } from "@/modules/paiement";
-import type { Partenaire } from "@/modules/partenaires";
+import type { Offre, Partenaire, TypeOffre } from "@/modules/partenaires";
 import {
   Annonce, btnDanger, btnPrimaire, btnSecondaire, carte, Champ, champ, Chargement, Choix, Dialogue, Erreur, ErreurChargement,
   Reserve, Titre, Vide, type Message,

@@ -1,7 +1,6 @@
 // INTERNAL to Catalogue: the only code that touches the `catalogue` schema.
+import type { OffreEvenement, TypeOffre } from "../partenaires";
 import { db, verifier } from "../shared/db";
-
-export type TypeOffre = "HEBERGEMENT" | "ACTIVITE";
 
 export interface OffreRow {
   id: string;
@@ -15,30 +14,36 @@ export interface OffreRow {
 }
 
 const offres = () => db("catalogue").from("offres");
+const nuitees = () => db("catalogue").from("nuitees_prises");
 
 export const offresRepo = {
-  async inserer(o: Pick<OffreRow, "partenaire_id" | "type_offre" | "titre" | "ville" | "prix_nuit_ou_unite">) {
-    return verifier<OffreRow>(await offres().insert(o).select().single());
-  },
   async parId(id: string) {
     return verifier<OffreRow | null>(await offres().select().eq("id", id).maybeSingle());
   },
-  async rechercher(f: { ville?: string; type?: TypeOffre; partenaireId?: string; actifSeulement: boolean }) {
-    let q = offres().select();
-    if (f.actifSeulement) q = q.eq("actif", true);
-    if (f.ville) q = q.ilike("ville", `%${f.ville}%`);
-    if (f.type) q = q.eq("type_offre", f.type);
-    if (f.partenaireId) q = q.eq("partenaire_id", f.partenaireId);
-    return verifier<OffreRow[]>(await q.order("ville").order("titre"));
+  /** See catalogue.rechercher_offres in 005_outbox_evenements.sql. */
+  async rechercher(criteres: {
+    p_q?: string; p_ville?: string; p_type?: string; p_prix_min?: number; p_prix_max?: number; p_debut?: string; p_fin?: string;
+  }) {
+    return verifier<OffreRow[]>(await db("catalogue").rpc("rechercher_offres", criteres));
   },
-  async desactiver(id: string, partenaireId: string) {
-    return verifier<OffreRow | null>(
-      await offres()
-        .update({ actif: false, mis_a_jour_le: new Date().toISOString() })
-        .eq("id", id)
-        .eq("partenaire_id", partenaireId)
-        .select()
-        .maybeSingle(),
-    );
+  async enregistrer(e: OffreEvenement) {
+    const ligne: OffreRow = {
+      id: e.offreId, partenaire_id: e.partenaireId, type_offre: e.typeOffre, titre: e.titre, ville: e.ville,
+      prix_nuit_ou_unite: e.prix, actif: e.actif, mis_a_jour_le: e.misAJourLe,
+    };
+    verifier(await offres().upsert(ligne));
+  },
+};
+
+export const nuiteesRepo = {
+  async bloquer(offreId: string, nuits: string[]) {
+    if (nuits.length) verifier(await nuitees().upsert(nuits.map((n) => ({ offre_id: offreId, date_nuit: n }))));
+  },
+  async liberer(offreId: string, nuits: string[]) {
+    verifier(await nuitees().delete().eq("offre_id", offreId).in("date_nuit", nuits));
+  },
+  async remplacer(offreId: string, nuits: string[]) {
+    verifier(await nuitees().delete().eq("offre_id", offreId));
+    await nuiteesRepo.bloquer(offreId, nuits);
   },
 };

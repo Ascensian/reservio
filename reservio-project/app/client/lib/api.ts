@@ -15,6 +15,12 @@ export class ApiErreur extends Error {
   }
 }
 
+let prevenirDeconnexion = () => {};
+/** Called when the API answers that nobody is logged in any more. */
+export const quandDeconnecte = (f: () => void) => {
+  prevenirDeconnexion = f;
+};
+
 async function appeler<T>(chemin: string, init: RequestInit = {}, statutsAcceptes: number[] = []): Promise<T> {
   let res: Response;
   try {
@@ -26,6 +32,7 @@ async function appeler<T>(chemin: string, init: RequestInit = {}, statutsAccepte
   const corps: unknown = await res.json().catch(() => null);
   if (res.ok || statutsAcceptes.includes(res.status)) return corps as T;
   const erreur = (corps as { erreur?: { code: string; message: string } } | null)?.erreur;
+  if (erreur?.code === "NON_CONNECTE") prevenirDeconnexion();
   throw new ApiErreur(erreur?.code ?? "INCONNUE", erreur?.message ?? "Une erreur est survenue. Réessayez.", res.status);
 }
 

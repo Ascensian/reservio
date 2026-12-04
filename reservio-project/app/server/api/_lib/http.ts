@@ -6,16 +6,19 @@ import { connection } from "next/server";
 import { demarrerApplication } from "@/modules/bootstrap";
 import { ErreurMetier } from "@/modules/shared/kernel";
 
+/** Answers depend on who is logged in and may carry session cookies: no cache may keep them. */
+const headers = { "Cache-Control": "private, no-store" };
+
 export async function repondre(action: () => Promise<unknown>, status = 200): Promise<Response> {
   await connection(); // always run at request time, never prerendered at build
   try {
     demarrerApplication();
-    return Response.json(await action(), { status });
+    return Response.json(await action(), { status, headers });
   } catch (err) {
     if (err instanceof ErreurMetier)
-      return Response.json({ erreur: { code: err.code, message: err.message } }, { status: err.status });
+      return Response.json({ erreur: { code: err.code, message: err.message } }, { status: err.status, headers });
     console.error("[api]", err);
-    return Response.json({ erreur: { code: "ERREUR_INTERNE", message: "Erreur interne du serveur." } }, { status: 500 });
+    return Response.json({ erreur: { code: "ERREUR_INTERNE", message: "Erreur interne du serveur." } }, { status: 500, headers });
   }
 }
 

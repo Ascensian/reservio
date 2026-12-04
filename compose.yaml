@@ -1,0 +1,66 @@
+# ADR-003 on one computer: gateway, monolith, Catalogue service, Kafka, Elasticsearch. The database stays on Supabase.
+#   docker compose --env-file reservio-project/.env.local up --build
+# Then open http://localhost:8080. Only the gateway is reachable from outside.
+name: reservio
+
+services:
+  gateway:
+    build: services/gateway
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      MONOLITHE_URL: http://monolithe:3000
+      CATALOGUE_URL: http://catalogue:4001
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-} # from --env-file. The gateway never gets the secret key.
+    depends_on: [monolithe, catalogue]
+    restart: unless-stopped
+
+  monolithe:
+    build: reservio-project
+    env_file: reservio-project/.env.local
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      REPUBLIER_AU_DEMARRAGE: "true"
+    depends_on: [kafka]
+    restart: unless-stopped
+
+  # More instances for the summer peak: add `--scale catalogue=3` to the command above (3 = number of Kafka partitions).
+  catalogue:
+    build: services/catalogue
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+    depends_on: [kafka, elasticsearch]
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:4.2.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes: ["kafka:/var/lib/kafka/data"]
+    restart: unless-stopped
+
+  elasticsearch:
+    image: elasticsearch:9.4.10
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false" # private network, local demo only
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: ["elasticsearch:/usr/share/elasticsearch/data"]
+    restart: unless-stopped
+
+volumes:
+  kafka:
+  elasticsearch:

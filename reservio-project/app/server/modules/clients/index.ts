@@ -25,12 +25,17 @@ const versClient = (r: UtilisateurRow): Client => ({
   creeLe: r.cree_le,
 });
 
-export async function inscrireClient(input: { email: string; nom: string; telephone?: string }): Promise<Client> {
+export async function inscrireClient(input: { authUserId: string; email: string; nom: string; telephone?: string }): Promise<Client> {
   const email = input.email?.trim().toLowerCase();
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new ErreurMetier("PARAMETRE_INVALIDE", "Email invalide.");
   if (!input.nom?.trim()) throw new ErreurMetier("PARAMETRE_INVALIDE", "Le nom est obligatoire.");
   return versClient(
-    await utilisateursRepo.inserer({ email, nom: input.nom.trim(), telephone: input.telephone?.trim() || null }),
+    await utilisateursRepo.inserer({
+      auth_user_id: input.authUserId,
+      email,
+      nom: input.nom.trim(),
+      telephone: input.telephone?.trim() || null,
+    }),
   );
 }
 
@@ -39,9 +44,9 @@ export async function lireClient(clientId: string): Promise<Client | null> {
   return r ? versClient(r) : null;
 }
 
-/** Demo login (V1 has no authentication). Emails are stored in lower case. */
-export async function trouverClientParEmail(email: string): Promise<Client | null> {
-  const r = await utilisateursRepo.parEmail(email.trim().toLowerCase());
+/** The client who owns this Supabase Auth login. */
+export async function trouverClientParAuth(authUserId: string): Promise<Client | null> {
+  const r = await utilisateursRepo.parAuth(authUserId);
   return r ? versClient(r) : null;
 }
 

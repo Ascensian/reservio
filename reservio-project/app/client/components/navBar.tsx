@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
-import { fermerSession, useSession, type Role } from "./store";
+import { useState, type ReactNode } from "react";
+import { seDeconnecter, useSession, type Role } from "./store";
 
 const icone = (trace: ReactNode) => (
   <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -34,6 +34,21 @@ export default function NavBar() {
   const session = useSession();
   const chemin = usePathname();
   const router = useRouter();
+  const [occupe, setOccupe] = useState(false);
+  const [echec, setEchec] = useState(false);
+
+  async function quitter() {
+    setOccupe(true);
+    setEchec(false);
+    try {
+      await seDeconnecter();
+      router.push("/");
+    } catch {
+      setEchec(true);
+    }
+    setOccupe(false);
+  }
+
   const onglets = ONGLETS[session?.role ?? "visiteur"];
 
   return (
@@ -63,10 +78,8 @@ export default function NavBar() {
                 <span className="min-w-0 truncate text-gray-700">{session.nom}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    fermerSession();
-                    router.push("/");
-                  }}
+                  disabled={occupe}
+                  onClick={quitter}
                   className="min-h-11 shrink-0 rounded-lg px-2 font-medium text-blue-700 hover:underline"
                 >
                   Quitter
@@ -80,6 +93,11 @@ export default function NavBar() {
             )}
           </div>
         </div>
+        {echec && session && (
+          <p role="alert" className="bg-red-50 px-4 py-2 text-center text-sm text-red-600">
+            La déconnexion a échoué : vous êtes toujours connecté. Réessayez.
+          </p>
+        )}
       </header>
 
       <nav

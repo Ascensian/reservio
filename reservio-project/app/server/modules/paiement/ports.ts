@@ -5,5 +5,6 @@ export interface PrestatairePaiementGateway {
   capturer(req: { montant: number; reference: string }): Promise<
     { ok: true; referenceExterne: string } | { ok: false; motif: string }
   >;
+  /** Must refund a payment only once, even if called twice: use `referenceExterne` as the idempotency key. */
   rembourser(referenceExterne: string, montant: number): Promise<void>;
 }

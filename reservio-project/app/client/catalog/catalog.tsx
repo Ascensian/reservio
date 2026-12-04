@@ -2,17 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Offre, TypeOffre } from "@/modules/catalogue";
 import DateModal from "@/app/client/components/dateModal";
-import SearchBar, { type FiltreType } from "@/app/client/components/searchBar";
+import SearchBar, { AUCUN_FILTRE, type Filtres } from "@/app/client/components/searchBar";
 import { useSession } from "@/app/client/components/store";
 import { btnPrimaire, carte, ErreurChargement, Titre, Vide } from "@/app/client/components/ui";
 import { euros, pluriel } from "@/app/client/lib/format";
 import { useRessource } from "@/app/client/lib/useRessource";
 
-/** Lower case without accents: "Évian" matches "evian". */
-const normaliser = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** The API does the search: only the criteria that are filled in are sent. */
+function cheminRecherche(f: Filtres): string {
+  const criteres = Object.entries({ ...f, q: f.q.trim(), type: f.type === "TOUT" ? "" : f.type }).filter(([, v]) => v);
+  return criteres.length ? `/offres?${new URLSearchParams(criteres)}` : "/offres";
+}
 
 /** The schema has no photos: each type of offer gets its own drawing. */
 function Illustration({ type }: { type: TypeOffre }) {
@@ -46,20 +49,26 @@ function Illustration({ type }: { type: TypeOffre }) {
 export default function Catalog() {
   const router = useRouter();
   const session = useSession();
-  const { data: offres, erreur, recharger } = useRessource<Offre[]>("/offres");
-  const [recherche, setRecherche] = useState("");
-  const [type, setType] = useState<FiltreType>("TOUT");
+  const [filtres, setFiltres] = useState<Filtres>(AUCUN_FILTRE);
+  const [chemin, setChemin] = useState("/offres");
+  const { data: offres, erreur, recharger } = useRessource<Offre[]>(chemin);
   const [choisie, setChoisie] = useState<Offre | null>(null);
 
-  const q = normaliser(recherche.trim());
-  const visibles = offres?.filter(
-    (o) => (type === "TOUT" || o.type === type) && normaliser(`${o.titre} ${o.ville}`).includes(q),
-  );
+  // Waits until the visitor stops typing.
+  useEffect(() => {
+    const attente = setTimeout(() => setChemin(cheminRecherche(filtres)), 300);
+    return () => clearTimeout(attente);
+  }, [filtres]);
+
+  // Keeps the previous results on screen while the next ones load.
+  const [dernieres, setDernieres] = useState(offres);
+  if (offres && offres !== dernieres) setDernieres(offres);
+  const visibles = offres ?? (erreur ? undefined : dernieres);
 
   return (
     <>
       <Titre sousTitre="Séjours et activités, proposés par nos partenaires.">Où partez-vous ?</Titre>
-      <SearchBar recherche={recherche} type={type} onRecherche={setRecherche} onType={setType} />
+      <SearchBar filtres={filtres} onChange={setFiltres} />
       {erreur && <ErreurChargement message={erreur} onReessayer={recharger} />}
 
       <p role="status" className="mb-3 text-sm text-gray-600">
@@ -75,10 +84,10 @@ export default function Catalog() {
       )}
 
       {visibles?.length === 0 &&
-        (offres?.length === 0 ? (
+        (chemin === "/offres" ? (
           <Vide titre="Aucune offre pour le moment" />
         ) : (
-          <Vide titre="Aucune offre ne correspond">Essayez une autre ville ou un autre type d’offre.</Vide>
+          <Vide titre="Aucune offre ne correspond">Essayez d’autres dates, une autre ville ou un prix plus élevé.</Vide>
         ))}
 
       {visibles && visibles.length > 0 && (
@@ -116,7 +125,7 @@ export default function Catalog() {
       {choisie && session?.role === "client" && (
         <DateModal
           offre={choisie}
-          clientId={session.id}
+          dates={filtres}
           onFermer={() => setChoisie(null)}
           onReserve={() => {
             setChoisie(null);

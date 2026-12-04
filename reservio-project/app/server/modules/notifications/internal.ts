@@ -8,6 +8,7 @@ export interface EnvoiRow {
   destinataire_id: string;
   canal: "EMAIL" | "SMS";
   evenement_source: string;
+  evenement_id: string | null;
   statut_envoi: string;
   cree_le: string;
 }
@@ -15,7 +16,10 @@ export interface EnvoiRow {
 const envois = () => db("notifications").from("historique_envois");
 
 export const envoisRepo = {
-  async journaliser(e: Pick<EnvoiRow, "destinataire_id" | "canal" | "evenement_source" | "statut_envoi">) {
+  async dejaTraite(evenementId: string) {
+    return verifier<EnvoiRow | null>(await envois().select().eq("evenement_id", evenementId).maybeSingle()) !== null;
+  },
+  async journaliser(e: Omit<EnvoiRow, "id" | "cree_le">) {
     verifier(await envois().insert(e));
   },
   async parDestinataire(id: string) {

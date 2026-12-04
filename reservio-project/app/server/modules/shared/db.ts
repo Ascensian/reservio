@@ -7,6 +7,10 @@ import { ErreurMetier, singleton } from "./kernel";
 
 export type SchemaModule = "clients" | "partenaires" | "catalogue" | "reservation" | "paiement" | "notifications";
 
+/** Never hang: a Supabase call that takes more than 10 s fails with a clear error. */
+export const fetchLimite: typeof fetch = (input, init) =>
+  fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(10_000) });
+
 const client = () =>
   singleton("supabase", () => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -15,12 +19,14 @@ const client = () =>
       throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY must be set in .env.local");
     return createClient(url, cle, {
       auth: { persistSession: false, autoRefreshToken: false },
-      // Never hang: a Supabase call that takes more than 10 s fails with a clear error.
-      global: { fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(10_000) }) },
+      global: { fetch: fetchLimite },
     });
   });
 
 export const db = (schema: SchemaModule) => client().schema(schema);
+
+/** Supabase Auth administration. Only for shared/auth.ts. Never sign a user in with this shared client. */
+export const authAdmin = () => client().auth.admin;
 
 /** Errors raised by the SQL functions (RAISE EXCEPTION '<CODE>'), turned into business errors. */
 const ERREURS_SQL: Record<string, [number, string]> = {
@@ -55,9 +61,10 @@ const TABLES: [SchemaModule, string][] = [
 export async function diagnostiquerBase() {
   const env = {
     NEXT_PUBLIC_SUPABASE_URL: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: Boolean(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
     SUPABASE_SECRET_KEY: Boolean(process.env.SUPABASE_SECRET_KEY),
   };
-  if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return { ok: false, env, schemas: {} };
+  if (Object.values(env).includes(false)) return { ok: false, env, schemas: {} };
 
   const schemas: Record<string, string> = {};
   for (const [schema, table] of TABLES) {

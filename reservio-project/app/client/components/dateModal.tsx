@@ -13,18 +13,19 @@ const NUITS_MAX = 30;
 /** Booking form. An activity takes one day, a stay takes an arrival and a departure. */
 export default function DateModal({
   offre,
-  clientId,
+  dates,
   onFermer,
   onReserve,
 }: {
   offre: Offre;
-  clientId: string;
+  /** Dates of the search, to start with. */
+  dates: { dateDebut: string; dateFin: string };
   onFermer: () => void;
   onReserve: () => void;
 }) {
   const sejour = offre.type === "HEBERGEMENT";
-  const [debut, setDebut] = useState("");
-  const [fin, setFin] = useState("");
+  const [debut, setDebut] = useState(dates.dateDebut);
+  const [fin, setFin] = useState(dates.dateFin);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
 
@@ -43,7 +44,6 @@ export default function DateModal({
     setOccupe(true);
     try {
       await envoyer<Reservation>("/reservations", {
-        clientId,
         offreId: offre.id,
         dateDebut: debut,
         ...(sejour && { dateFin: fin }),

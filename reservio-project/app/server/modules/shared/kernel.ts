@@ -16,7 +16,7 @@ export class ErreurMetier extends Error {
   constructor(
     public readonly code: string,
     message: string,
-    public readonly status: 400 | 404 | 409 | 422 = 400,
+    public readonly status: 400 | 401 | 403 | 404 | 409 | 422 | 429 = 400,
   ) {
     super(message);
     this.name = "ErreurMetier";
@@ -34,8 +34,9 @@ export function exigerUuid(valeur: unknown, champ: string): string {
 export const arrondi2 = (n: number) => Math.round(n * 100) / 100;
 
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
+/** A real day: 2027-02-31 is refused. */
 export function exigerJour(valeur: unknown, champ: string): string {
-  if (typeof valeur !== "string" || !JOUR.test(valeur) || Number.isNaN(Date.parse(valeur)))
+  if (typeof valeur !== "string" || !JOUR.test(valeur) || Number.isNaN(Date.parse(valeur)) || ajouterJours(valeur, 0) !== valeur)
     throw new ErreurMetier("PARAMETRE_INVALIDE", `${champ} doit être une date AAAA-MM-JJ.`);
   return valeur;
 }

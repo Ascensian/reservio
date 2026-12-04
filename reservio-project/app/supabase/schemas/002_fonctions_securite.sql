@@ -109,6 +109,7 @@ $$;
 
 -- R7: anonymises clients whose last stay (or signup, if they never stayed) is over 3 years old.
 -- The id is kept, so reservations and accounting stay consistent.
+-- Replaced in 004, which also deletes the login: run 004 again if you re-run this file.
 CREATE OR REPLACE FUNCTION clients.purger_clients_inactifs()
 RETURNS integer LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE n integer;

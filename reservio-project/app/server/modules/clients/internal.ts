@@ -14,14 +14,14 @@ export interface UtilisateurRow {
 const utilisateurs = () => db("clients").from("utilisateurs");
 
 export const utilisateursRepo = {
-  async inserer(u: Pick<UtilisateurRow, "email" | "nom" | "telephone">) {
+  async inserer(u: Pick<UtilisateurRow, "auth_user_id" | "email" | "nom" | "telephone">) {
     return verifier<UtilisateurRow>(await utilisateurs().insert(u).select().single());
   },
   async parId(id: string) {
     return verifier<UtilisateurRow | null>(await utilisateurs().select().eq("id", id).maybeSingle());
   },
-  async parEmail(email: string) {
-    return verifier<UtilisateurRow | null>(await utilisateurs().select().eq("email", email).maybeSingle());
+  async parAuth(authUserId: string) {
+    return verifier<UtilisateurRow | null>(await utilisateurs().select().eq("auth_user_id", authUserId).maybeSingle());
   },
   async enregistrerSejour(clientId: string, dateFin: string) {
     verifier(await db("clients").rpc("enregistrer_sejour", { p_client_id: clientId, p_date_fin: dateFin }));

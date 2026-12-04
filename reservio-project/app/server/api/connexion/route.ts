@@ -1,28 +1,33 @@
-import * as clients from "@/modules/clients";
-import * as partenaires from "@/modules/partenaires";
+import { fermerSession, ouvrirSession } from "@/modules/shared/auth";
 import { ErreurMetier } from "@/modules/shared/kernel";
-import { corpsJson, introuvable, repondre, texte } from "../_lib/http";
+import { corpsJson, repondre, texte } from "../_lib/http";
+import { lireSession, sessionDe } from "../_lib/session";
 
-/**
- * POST /api/connexion  { role: "client" | "partenaire", email }
- * DEMO ONLY: finds an account by email, with no password. This is not authentication.
- */
+/** GET /api/connexion : the current session { role, id, nom, email }, or null. */
+export async function GET() {
+  return repondre(() => lireSession());
+}
+
+/** POST /api/connexion  { email, motDePasse } : opens the session (httpOnly cookies). */
 export async function POST(req: Request) {
   return repondre(async () => {
     const b = await corpsJson(req);
-    const role = texte(b, "role");
-    const email = texte(b, "email")?.trim();
-    if (!email) throw new ErreurMetier("PARAMETRE_INVALIDE", "L'email est obligatoire.");
+    const email = texte(b, "email");
+    const motDePasse = texte(b, "motDePasse");
+    if (!email?.trim() || !motDePasse)
+      throw new ErreurMetier("PARAMETRE_INVALIDE", "L'email et le mot de passe sont obligatoires.");
 
-    if (role === "client") {
-      const c = await clients.trouverClientParEmail(email);
-      if (c) return { role, id: c.id, nom: c.nom, email: c.email };
-    } else if (role === "partenaire") {
-      const p = await partenaires.trouverPartenaireParEmail(email);
-      if (p) return { role, id: p.id, nom: p.raisonSociale, email: p.emailContact };
-    } else {
-      throw new ErreurMetier("PARAMETRE_INVALIDE", "role doit valoir client ou partenaire.");
-    }
-    return introuvable("COMPTE_INTROUVABLE", "Aucun compte avec cet email.");
+    const session = await sessionDe(await ouvrirSession(email, motDePasse));
+    if (session) return session;
+    await fermerSession();
+    throw new ErreurMetier("COMPTE_INTROUVABLE", "Aucun compte Réservio n'est lié à cet identifiant.", 403);
+  });
+}
+
+/** DELETE /api/connexion : logs out. */
+export async function DELETE() {
+  return repondre(async () => {
+    await fermerSession();
+    return null;
   });
 }

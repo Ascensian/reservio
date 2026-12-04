@@ -12,17 +12,20 @@ import type { MessageriePort } from "./ports";
 
 export type { MessageriePort };
 
-async function notifier(clientId: string, evenement: string, sujet: (nom: string) => string, corps: (nom: string) => string) {
+async function notifier(e: ReservationConfirmee | ReservationAnnulee, sujet: string, corps: (nom: string) => string) {
+  if (await envoisRepo.dejaTraite(e.id)) return; // event delivered twice
   let statut = "ENVOYE";
   try {
-    const client = await clients.lireClient(clientId);
-    if (!client) throw new Error(`client ${clientId} not found`);
-    await deps.messagerie!.envoyer({ canal: "EMAIL", destinataire: client.email, sujet: sujet(client.nom), corps: corps(client.nom) });
+    const client = await clients.lireClient(e.clientId);
+    if (!client) throw new Error(`client ${e.clientId} not found`);
+    await deps.messagerie!.envoyer({ canal: "EMAIL", destinataire: client.email, sujet, corps: corps(client.nom) });
   } catch (err) {
     statut = "ECHEC";
-    console.error(`[notifications] ${evenement} failed for ${clientId}`, err);
+    console.error(`[notifications] ${e.type} failed for ${e.clientId}`, err);
   }
-  await envoisRepo.journaliser({ destinataire_id: clientId, canal: "EMAIL", evenement_source: evenement, statut_envoi: statut });
+  await envoisRepo.journaliser({
+    destinataire_id: e.clientId, canal: "EMAIL", evenement_source: e.type, evenement_id: e.id, statut_envoi: statut,
+  });
 }
 
 export function demarrerNotifications(d: { messagerie: MessageriePort }) {
@@ -30,9 +33,8 @@ export function demarrerNotifications(d: { messagerie: MessageriePort }) {
 
   eventBus.subscribe<ReservationConfirmee>("ReservationConfirmee", (e) =>
     notifier(
-      e.clientId,
-      e.type,
-      () => `Votre réservation à ${e.ville} est confirmée`,
+      e,
+      `Votre réservation à ${e.ville} est confirmée`,
       (nom) =>
         `Bonjour ${nom},\n\nVotre réservation « ${e.offreTitre} » du ${e.dateDebut} au ${e.dateFin} est confirmée.\n` +
         `Montant payé : ${formatEuros(e.montantTotal)}.\nRéférence : ${e.reservationId}\n\nL'équipe Réservio`,
@@ -41,15 +43,14 @@ export function demarrerNotifications(d: { messagerie: MessageriePort }) {
 
   eventBus.subscribe<ReservationAnnulee>("ReservationAnnulee", (e) =>
     notifier(
-      e.clientId,
-      e.type,
-      () => `Annulation de votre réservation « ${e.offreTitre} »`,
+      e,
+      `Annulation de votre réservation « ${e.offreTitre} »`,
       (nom) =>
         `Bonjour ${nom},\n\nVotre réservation ${e.reservationId} est annulée.\n` +
-        (e.etaitPayee
-          ? `Remboursement : ${formatEuros(e.montantRembourse)}` +
+        (e.etaitConfirmee
+          ? `Remboursement : ${formatEuros(e.montantTotal - e.penalite)}` +
             (e.penalite > 0 ? ` (pénalité d'annulation tardive : ${formatEuros(e.penalite)}).` : ".")
-          : "Aucun paiement n'avait été effectué.") +
+          : "Vous n'avez rien à payer. Si un paiement avait été débité, il est remboursé.") +
         `\n\nL'équipe Réservio`,
     ),
   );
