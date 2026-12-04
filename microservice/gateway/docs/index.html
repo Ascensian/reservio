@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Réservio V2 · Swagger (API Gateway)</title>
+    <link rel="stylesheet" href="/docs/ui/swagger-ui.css" />
+    <style>
+      body { margin: 0; }
+      .topbar { background: #3c5846 !important; }
+    </style>
+  </head>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="/docs/ui/swagger-ui-bundle.js"></script>
+    <script src="/docs/ui/swagger-ui-standalone-preset.js"></script>
+    <script>
+      window.ui = SwaggerUIBundle({
+        dom_id: "#swagger-ui",
+        layout: "StandaloneLayout",
+        presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+        urls: [
+          { name: "API Gateway (authentification, santé)", url: "/docs/specs/gateway.json" },
+          { name: "Catalogue", url: "/docs/specs/catalogue.json" },
+          { name: "Réservations", url: "/docs/specs/reservation.json" },
+          { name: "Clients", url: "/docs/specs/clients.json" },
+          { name: "Partenaires", url: "/docs/specs/partenaires.json" },
+          { name: "Paiements", url: "/docs/specs/paiement.json" },
+          { name: "Notifications", url: "/docs/specs/notifications.json" },
+          { name: "PMS", url: "/docs/specs/pms.json" },
+        ],
+        "urls.primaryName": "API Gateway (authentification, santé)",
+        persistAuthorization: true,
+        displayRequestDuration: true,
+        tryItOutEnabled: true,
+        oauth2RedirectUrl: window.location.origin + "/docs/ui/oauth2-redirect.html",
+      });
+      window.ui.initOAuth({ clientId: "reservio-front", usePkceWithAuthorizationCodeGrant: true });
+    </script>
+  </body>
+</html>

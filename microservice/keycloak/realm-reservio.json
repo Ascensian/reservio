@@ -1,0 +1,114 @@
+{
+  "realm": "reservio",
+  "displayName": "Réservio",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": false,
+  "accessTokenLifespan": 3600,
+  "ssoSessionIdleTimeout": 36000,
+  "ssoSessionMaxLifespan": 86400,
+  "roles": {
+    "realm": [
+      { "name": "client", "description": "Voyageur : réserve, paie, annule ses réservations" },
+      { "name": "partenaire", "description": "Hébergeur ou prestataire : publie des offres, utilise le PMS" },
+      { "name": "admin", "description": "Administrateur Réservio : modération, supervision, reversements" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "reservio-front",
+      "name": "Réservio : front, Postman, Swagger",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://localhost:3000/*", "http://localhost:8000/*"],
+      "webOrigins": ["http://localhost:3000", "http://localhost:8000"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "+" }
+    },
+    {
+      "clientId": "reservio-services",
+      "name": "Compte de service des microservices (création des comptes à l'inscription)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "reservio-services-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "id": "adadadad-0000-0000-0000-000000000001",
+      "username": "admin@reservio.fr",
+      "email": "admin@reservio.fr",
+      "firstName": "Admin",
+      "lastName": "Réservio",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "Reservio123!", "temporary": false }],
+      "realmRoles": ["admin"]
+    },
+    {
+      "id": "cccccccc-0000-0000-0000-000000000001",
+      "username": "camille.martin@example.com",
+      "email": "camille.martin@example.com",
+      "firstName": "Camille",
+      "lastName": "Martin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "Reservio123!", "temporary": false }],
+      "realmRoles": ["client"]
+    },
+    {
+      "id": "cccccccc-0000-0000-0000-000000000002",
+      "username": "leo.bernard@example.com",
+      "email": "leo.bernard@example.com",
+      "firstName": "Léo",
+      "lastName": "Bernard",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "Reservio123!", "temporary": false }],
+      "realmRoles": ["client"]
+    },
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "username": "contact@gites-vercors.example",
+      "email": "contact@gites-vercors.example",
+      "firstName": "Gîtes",
+      "lastName": "du Vercors",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "Reservio123!", "temporary": false }],
+      "realmRoles": ["partenaire"]
+    },
+    {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "username": "resa@breizh-aventures.example",
+      "email": "resa@breizh-aventures.example",
+      "firstName": "Breizh",
+      "lastName": "Aventures",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "Reservio123!", "temporary": false }],
+      "realmRoles": ["partenaire"]
+    },
+    {
+      "username": "service-account-reservio-services",
+      "enabled": true,
+      "serviceAccountClientId": "reservio-services",
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-users", "query-users", "view-realm"]
+      }
+    }
+  ]
+}

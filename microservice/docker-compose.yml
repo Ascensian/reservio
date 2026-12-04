@@ -1,0 +1,245 @@
+# Réservio V2 : architecture microservices.
+#   docker compose up -d --build        (premier lancement : 3 à 5 minutes)
+#   http://localhost:3000   application (front)
+#   http://localhost:8000   API Gateway (Swagger : /docs, santé : /health)
+#   http://localhost:8080   Keycloak (console : admin / admin)
+#   http://localhost:8081   Adminer (voir les données de chaque base)
+#   http://localhost:15672  RabbitMQ (reservio / reservio)
+#
+# Réseaux :
+#   public : seuls conteneurs joignables depuis l'hôte (front, passerelle, Keycloak, outils)
+#   prive  : réseau interne Docker (internal: true) : microservices, bases, bus. Aucun port publié.
+name: reservio-v2
+
+x-base-donnees: &base-donnees
+  image: postgres:17-alpine
+  restart: unless-stopped
+  networks: [prive]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+x-service: &service
+  restart: unless-stopped
+  networks: [prive]
+  environment: &env-service
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    RABBITMQ_URL: amqp://${RABBITMQ_USER:-reservio}:${RABBITMQ_PASSWORD:-reservio}@rabbitmq:5672
+    GATEWAY_SECRET: ${GATEWAY_SECRET:-change-moi-secret-passerelle}
+    KEYCLOAK_PUBLIC_TOKEN_URL: http://localhost:8080/realms/reservio/protocol/openid-connect/token
+
+services:
+  # ---------------------------------------------------------------- Identité
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # L'émetteur (iss) des jetons est toujours http://localhost:8080 : la passerelle le vérifie.
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/realm-reservio.json:/opt/keycloak/data/import/realm-reservio.json:ro
+    ports: ["8080:8080"]
+    networks: [public, prive]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ---------------------------------------------------------------- Bus d'événements
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-reservio}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-reservio}
+    ports: ["15672:15672"]
+    networks: [public, prive]
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  # ---------------------------------------------------------------- API Gateway
+  api-gateway:
+    build: { context: ., dockerfile: gateway/Dockerfile }
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-change-moi-secret-passerelle}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER: http://localhost:8080/realms/reservio
+      KEYCLOAK_PUBLIC_TOKEN_URL: http://localhost:8080/realms/reservio/protocol/openid-connect/token
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      RATE_LIMIT_WINDOW: ${RATE_LIMIT_WINDOW:-1 minute}
+      RATE_LIMIT_LOGIN_MAX: ${RATE_LIMIT_LOGIN_MAX:-10}
+    ports: ["8000:8000"]
+    networks: [public, prive]
+    depends_on:
+      keycloak: { condition: service_healthy }
+      catalogue: { condition: service_healthy }
+      clients: { condition: service_healthy }
+      partenaires: { condition: service_healthy }
+      reservation: { condition: service_healthy }
+      paiement: { condition: service_healthy }
+      notifications: { condition: service_healthy }
+      pms: { condition: service_healthy }
+
+  # ---------------------------------------------------------------- Microservices (1 Dockerfile + 1 base chacun)
+  catalogue:
+    <<: *service
+    build: { context: ., dockerfile: services/catalogue/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@catalogue-db:5432/catalogue
+    depends_on:
+      catalogue-db: { condition: service_healthy }
+
+  clients:
+    <<: *service
+    build: { context: ., dockerfile: services/clients/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@clients-db:5432/clients
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET:-reservio-services-secret}
+    depends_on:
+      clients-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  partenaires:
+    <<: *service
+    build: { context: ., dockerfile: services/partenaires/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@partenaires-db:5432/partenaires
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET:-reservio-services-secret}
+    depends_on:
+      partenaires-db: { condition: service_healthy }
+
+  reservation:
+    <<: *service
+    build: { context: ., dockerfile: services/reservation/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@reservation-db:5432/reservation
+    depends_on:
+      reservation-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  paiement:
+    <<: *service
+    build: { context: ., dockerfile: services/paiement/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@paiement-db:5432/paiement
+    depends_on:
+      paiement-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  notifications:
+    <<: *service
+    build: { context: ., dockerfile: services/notifications/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@notifications-db:5432/notifications
+    depends_on:
+      notifications-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  pms:
+    <<: *service
+    build: { context: ., dockerfile: services/pms/Dockerfile }
+    environment:
+      <<: *env-service
+      DATABASE_URL: postgres://reservio:${DB_PASSWORD:-reservio}@pms-db:5432/pms
+    depends_on:
+      pms-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  # ---------------------------------------------------------------- Une base PostgreSQL dédiée par service
+  catalogue-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: catalogue }
+    volumes: [catalogue-data:/var/lib/postgresql/data]
+  clients-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: clients }
+    volumes: [clients-data:/var/lib/postgresql/data]
+  partenaires-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: partenaires }
+    volumes: [partenaires-data:/var/lib/postgresql/data]
+  reservation-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: reservation }
+    volumes: [reservation-data:/var/lib/postgresql/data]
+  paiement-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: paiement }
+    volumes: [paiement-data:/var/lib/postgresql/data]
+  notifications-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: notifications }
+    volumes: [notifications-data:/var/lib/postgresql/data]
+  pms-db:
+    <<: *base-donnees
+    environment: { POSTGRES_USER: reservio, POSTGRES_PASSWORD: "${DB_PASSWORD:-reservio}", POSTGRES_DB: pms }
+    volumes: [pms-data:/var/lib/postgresql/data]
+
+  # ---------------------------------------------------------------- Front (Next.js), parle uniquement à la passerelle
+  frontend:
+    build: { context: ./frontend }
+    restart: unless-stopped
+    environment:
+      GATEWAY_URL: http://api-gateway:8000
+    ports: ["3000:3000"]
+    networks: [public]
+    depends_on:
+      api-gateway: { condition: service_healthy }
+
+  # ---------------------------------------------------------------- Outils de démo
+  adminer:
+    image: adminer:5
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: reservation-db
+    ports: ["8081:8080"]
+    networks: [public, prive]
+
+  k6:
+    image: grafana/k6:latest
+    profiles: [outils]
+    environment:
+      BASE_URL: http://api-gateway:8000
+    volumes: ["./load-tests:/scripts:ro"]
+    networks: [public]
+
+networks:
+  public: {}
+  prive:
+    internal: true
+
+volumes:
+  keycloak-data: {}
+  rabbitmq-data: {}
+  catalogue-data: {}
+  clients-data: {}
+  partenaires-data: {}
+  reservation-data: {}
+  paiement-data: {}
+  notifications-data: {}
+  pms-data: {}

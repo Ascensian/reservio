@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* Palette « vert biophilique » (MarianneKaiu) : monstera, sauge, marjolaine, bois.
+   The "blue" names hold the sage greens, so existing classes keep working. */
+@theme {
+  --color-white: #fffdf6;
+
+  --color-gray-50: #f8f5e6;
+  --color-gray-100: #efead2;
+  --color-gray-200: #e1dbbb;
+  --color-gray-300: #cbc4a2;
+  --color-gray-400: #9f9a82;
+  --color-gray-500: #76725d;
+  --color-gray-600: #5a5846;
+  --color-gray-700: #44433a;
+  --color-gray-800: #2e2f28;
+  --color-gray-900: #1d231f;
+
+  --color-blue-50: #eef2e8;
+  --color-blue-200: #bccdb9;
+  --color-blue-500: #86a08e;
+  --color-blue-600: #5f8369;
+  --color-blue-700: #4d6f58;
+  --color-blue-800: #3c5846;
+
+  --color-green-100: #d9e5da;
+  --color-green-700: #4a6b55;
+  --color-green-800: #35503f;
+  --color-amber-100: #f3ecb4;
+  --color-amber-800: #6e5c1c;
+  --color-red-50: #f8e9e1;
+  --color-red-500: #a8472e;
+  --color-red-600: #8f3a25;
+}
+
+:root {
+  --background: #f8f5e6;
+  --foreground: #1d231f;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before {
+    border-color: var(--color-gray-200);
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-blue-700);
+    outline-offset: 2px;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+/* No scrolling behind an open dialog. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
