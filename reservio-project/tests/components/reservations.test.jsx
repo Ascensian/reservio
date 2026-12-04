@@ -1,15 +1,19 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import Reservations from "../../app/client/reservation/reservations";
-import { lire } from "../../app/client/lib/api";
-import { useSession } from "../../app/client/components/store";
-import { euros } from "../../app/client/lib/format";
+import Reservations from "../../apps/client/app/client/reservation/reservations";
+import { euros } from "../../apps/client/app/client/lib/format";
+import { useSession } from "../../apps/client/app/client/controllers/sessionController";
+import { listerAvecOffres } from "../../apps/client/app/client/services/reservationService";
 
-vi.mock("../../app/client/lib/api", async (importOriginal) => ({
-  ...await importOriginal(),
-  lire: vi.fn(),
+vi.mock("../../apps/client/app/client/services/reservationService", () => ({
+  listerAvecOffres: vi.fn(),
+  payerReservation: vi.fn(),
+  annulerReservation: vi.fn(),
 }));
-vi.mock("../../app/client/components/store", () => ({ useSession: vi.fn() }));
+vi.mock("../../apps/client/app/client/controllers/sessionController", () => ({
+  useSession: vi.fn(),
+  useSessionErreur: vi.fn(),
+}));
 
 const reservation = {
   id: "resa-1", clientId: "client-1", offreId: "offre-1", dateDebut: "2030-01-03",
@@ -31,7 +35,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   useSession.mockReturnValue({ id: "client-1", role: "client" });
-  lire.mockImplementation(async (path) => path.startsWith("/clients/") ? [reservation] : offre);
+  listerAvecOffres.mockResolvedValue([{ reservation, offre }]);
 });
 
 afterEach(() => {
@@ -61,9 +65,10 @@ test.each([
 
 test("une réservation non payée reste gratuite dans les dernières 24 heures", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2030-01-02T22:00:00Z"));
-  lire.mockImplementation(async (path) => path.startsWith("/clients/")
-    ? [{ ...reservation, statut: "EN_ATTENTE", expireLe: "2030-01-02T22:15:00Z" }]
-    : offre);
+  listerAvecOffres.mockResolvedValue([{
+    reservation: { ...reservation, statut: "EN_ATTENTE", expireLe: "2030-01-02T22:15:00Z" },
+    offre,
+  }]);
   render(<Reservations />);
   fireEvent.click(await screen.findByRole("button", { name: "Annuler" }));
   expect(screen.getByText("Vous n’avez pas encore payé : l’annulation est gratuite.")).toBeTruthy();
@@ -71,9 +76,10 @@ test("une réservation non payée reste gratuite dans les dernières 24 heures",
 
 test("l'estimation arrondit les pénalités au centime comme la base", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2030-01-01T22:00:00Z"));
-  lire.mockImplementation(async (path) => path.startsWith("/clients/")
-    ? [{ ...reservation, montantTotal: 2.01 }]
-    : offre);
+  listerAvecOffres.mockResolvedValue([{
+    reservation: { ...reservation, montantTotal: 2.01 },
+    offre,
+  }]);
   render(<Reservations />);
   fireEvent.click(await screen.findByRole("button", { name: "Annuler" }));
   const dialogue = screen.getByRole("dialog", { name: "Annuler cette réservation ?" });

@@ -5,7 +5,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server.j
 import { NextRequest } from "next/server.js";
 
 process.env.CORS_ORIGINS = "https://front.example, https://other.example ";
-const { proxy, config } = createJiti(import.meta.url)("../proxy.ts");
+const { proxy, config } = createJiti(import.meta.url)("../apps/server/proxy.ts");
 
 function request(path, options) {
   return new NextRequest(`https://api.example${path}`, options);

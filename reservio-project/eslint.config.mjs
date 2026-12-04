@@ -5,11 +5,12 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // Day-5 rule: no module may reach another module's tables or internal classes.
+  { settings: { next: { rootDir: ["apps/client", "apps/server", "apps/catalogue"] } } },
+  // No module may reach another module's tables or internal classes.
   // A module imports another only through its public index.ts.
   {
-    files: ["app/**/*.{ts,tsx}"],
-    ignores: ["app/server/modules/bootstrap.ts", "app/server/modules/shared/db.ts"],
+    files: ["apps/server/app/**/*.{ts,tsx}"],
+    ignores: ["apps/server/app/modules/bootstrap.ts", "apps/server/app/modules/shared/db.ts"],
     rules: {
       "no-restricted-imports": ["error", {
         // Database access only through modules/shared/db.ts, where each module asks for its own schema.
@@ -24,10 +25,10 @@ const eslintConfig = defineConfig([
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
+    "**/.next/**",
+    "**/out/**",
+    "**/build/**",
+    "**/next-env.d.ts",
   ]),
 ]);
 

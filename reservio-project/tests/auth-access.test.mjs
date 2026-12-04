@@ -1,26 +1,64 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createServer } from "node:net";
+import { createServer as createTcpServer } from "node:net";
+import { createServer as createHttpServer } from "node:http";
 import { resolve } from "node:path";
 import { after, before, test } from "node:test";
 
 let server;
+let catalogueServer;
 let base;
 
 before(async () => {
-  const listener = createServer();
+  catalogueServer = createHttpServer((req, res) => {
+    if (req.headers.authorization !== "Bearer test-catalogue-token") {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ erreur: { code: "NON_AUTORISE", message: "Authentification requise." } }));
+      return;
+    }
+
+    const url = new URL(req.url, "http://catalogue.test");
+    if (req.method === "GET" && url.pathname === "/api/offres") {
+      const offres = [{
+        id: "aaaaaaaa-0000-0000-0000-000000000003",
+        partenaireId: "22222222-2222-2222-2222-222222222222",
+        type: "ACTIVITE",
+        titre: "Visite",
+        ville: "Paris",
+        prix: 45,
+        actif: true,
+        misAJourLe: new Date().toISOString(),
+      }].filter((offre) =>
+        (!url.searchParams.has("ville") || offre.ville.toLowerCase().includes(url.searchParams.get("ville").toLowerCase())) &&
+        (!url.searchParams.has("type") || offre.type === url.searchParams.get("type"))
+      );
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(offres));
+      return;
+    }
+
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ erreur: { code: "NON_TROUVE", message: "Route de test inconnue." } }));
+  });
+  await new Promise((resolve) => catalogueServer.listen(0, "127.0.0.1", resolve));
+  const cataloguePort = catalogueServer.address().port;
+
+  const listener = createTcpServer();
   await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
   const { port } = listener.address();
   await new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+  server = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+    cwd: resolve("apps/server"),
     env: {
       ...process.env,
       NODE_OPTIONS: `--require="${resolve("tests/supabase-mock.cjs")}"`,
-      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_URL: "https://example.supabase.co",
       SUPABASE_PUBLISHABLE_KEY: "test-key",
       SUPABASE_SECRET_KEY: "test-key",
-      CORS_ORIGINS: "http://localhost:5173",
+      CORS_ORIGINS: "http://localhost:3000",
+      CATALOGUE_SERVICE_URL: `http://127.0.0.1:${cataloguePort}`,
+      CATALOGUE_SERVICE_TOKEN: "test-catalogue-token",
     },
     stdio: "ignore",
   });
@@ -44,6 +82,11 @@ after(async () => {
     server.kill();
     await exited;
   }
+  if (catalogueServer) {
+    await new Promise((resolve, reject) =>
+      catalogueServer.close((error) => error ? reject(error) : resolve())
+    );
+  }
 });
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -63,8 +106,9 @@ test("les données privées sont inaccessibles sans session", async () => {
 
 test("la passerelle route les requêtes et bloque l'accès direct aux routes internes", async () => {
   const res = await fetch(`${base}/api/offres?ville=Paris&type=ACTIVITE`, { headers: { "X-Request-Id": "client-id" } });
-  assert.equal(res.status, 200);
-  const offres = await res.json();
+  const body = await res.text();
+  assert.equal(res.status, 200, body);
+  const offres = JSON.parse(body);
   assert.equal(offres.length, 1);
   assert.equal(offres[0].titre, "Visite");
   assert.match(res.headers.get("x-request-id"), /^[0-9a-f-]{36}$/i);
@@ -77,16 +121,16 @@ test("la passerelle route les requêtes et bloque l'accès direct aux routes int
 test("la passerelle applique CORS sans autoriser d'origine étrangère", async () => {
   const preflight = await fetch(`${base}/api/session`, {
     method: "OPTIONS",
-    headers: { Origin: "http://localhost:5173", "Access-Control-Request-Method": "GET" },
+    headers: { Origin: "http://localhost:3000", "Access-Control-Request-Method": "GET" },
   });
   assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get("access-control-allow-origin"), "http://localhost:5173");
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "http://localhost:3000");
   assert.equal(preflight.headers.get("access-control-allow-credentials"), "true");
   assert.match(preflight.headers.get("vary"), /origin/i);
   assert.match(preflight.headers.get("access-control-expose-headers"), /x-request-id/i);
-  const protectedResponse = await fetch(`${base}/api/clients/${id}`, { headers: { Origin: "http://localhost:5173" } });
+  const protectedResponse = await fetch(`${base}/api/clients/${id}`, { headers: { Origin: "http://localhost:3000" } });
   assert.equal(protectedResponse.status, 401);
-  assert.equal(protectedResponse.headers.get("access-control-allow-origin"), "http://localhost:5173");
+  assert.equal(protectedResponse.headers.get("access-control-allow-origin"), "http://localhost:3000");
   assert.equal(protectedResponse.headers.get("access-control-allow-credentials"), "true");
   const foreign = await fetch(`${base}/api/session`, { headers: { Origin: "https://attacker.example" } });
   assert.equal(foreign.headers.get("access-control-allow-origin"), null);
@@ -128,6 +172,7 @@ test("inscription, connexion et accès aux seules ressources du compte", async (
   const inscrit = await request(client, "/api/inscription", "POST", { role: "client", nom: "Alice", email: "alice@example.invalid", password });
   assert.equal(inscrit.status, 201);
   assert.ok(inscrit.cookies.length > 0 && inscrit.cookies.every((cookie) => /; HttpOnly/i.test(cookie)));
+  assert.ok(inscrit.cookies.every((cookie) => /; Secure/i.test(cookie) && /; SameSite=None/i.test(cookie)));
   const partner = await request(partenaire, "/api/inscription", "POST", { role: "partenaire", nom: "Partenaire", email: "partner@example.invalid", password });
   assert.equal(partner.status, 201);
   assert.equal((await request(client, "/api/session")).body.id, inscrit.body.id);

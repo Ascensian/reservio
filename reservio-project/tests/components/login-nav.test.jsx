@@ -1,16 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import LoginScreen from "../../app/client/components/loginScreen";
-import NavBar from "../../app/client/components/navBar";
-import { ApiErreur, envoyer } from "../../app/client/lib/api";
-import { fermerSession, ouvrirSession, useSession, useSessionErreur } from "../../app/client/components/store";
+import LoginScreen from "../../apps/client/app/client/components/loginScreen";
+import NavBar from "../../apps/client/app/client/components/navBar";
+import { ApiErreur } from "../../apps/client/app/client/models/apiError";
+import { connecter, deconnecter, inscrire } from "../../apps/client/app/client/services/authService";
+import { fermerSession, ouvrirSession, useSession, useSessionErreur } from "../../apps/client/app/client/controllers/sessionController";
 import { usePathname, useRouter } from "next/navigation";
 
-vi.mock("../../app/client/lib/api", async (importOriginal) => ({
-  ...await importOriginal(),
-  envoyer: vi.fn(),
+vi.mock("../../apps/client/app/client/services/authService", () => ({
+  lireSession: vi.fn(),
+  connecter: vi.fn(),
+  inscrire: vi.fn(),
+  deconnecter: vi.fn(),
 }));
-vi.mock("../../app/client/components/store", () => ({
+vi.mock("../../apps/client/app/client/controllers/sessionController", () => ({
   ouvrirSession: vi.fn(),
   fermerSession: vi.fn(),
   useSession: vi.fn(),
@@ -22,8 +25,12 @@ const push = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  envoyer.mockReset();
-  fermerSession.mockReset();
+  connecter.mockReset();
+  inscrire.mockReset();
+  deconnecter.mockReset();
+  connecter.mockResolvedValue({ role: "client", id: "client-1", nom: "Alice", email: "alice@example.test" });
+  inscrire.mockResolvedValue({ role: "client", id: "client-1", nom: "Alice", email: "alice@example.test" });
+  fermerSession.mockImplementation(async () => deconnecter());
   useSession.mockReturnValue(null);
   useSessionErreur.mockReturnValue(null);
   usePathname.mockReturnValue("/");
@@ -37,14 +44,14 @@ afterEach(() => {
 
 test("la connexion transmet les identifiants, empêche une double soumission et ouvre la session", async () => {
   let terminer;
-  envoyer.mockReturnValue(new Promise((resolve) => { terminer = resolve; }));
+  connecter.mockReturnValue(new Promise((resolve) => { terminer = resolve; }));
   const session = { role: "client", id: "client-1", nom: "Alice", email: "alice@example.test" };
   render(<LoginScreen />);
 
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: session.email } });
   fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "motdepasse" } });
   fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
-  expect(envoyer).toHaveBeenCalledWith("/connexion", { role: "client", email: session.email, password: "motdepasse" });
+  expect(connecter).toHaveBeenCalledWith({ role: "client", email: session.email, password: "motdepasse" });
   expect(screen.getByRole("button", { name: "Un instant…" }).disabled).toBe(true);
 
   terminer(session);
@@ -55,7 +62,7 @@ test("la connexion transmet les identifiants, empêche une double soumission et 
 });
 
 test("l'inscription partenaire affiche les champs adaptés et signale un doublon", async () => {
-  envoyer.mockRejectedValue(new ApiErreur("DOUBLON", "Erreur", 409));
+  inscrire.mockRejectedValue(new ApiErreur("DOUBLON", "Erreur", 409));
   render(<LoginScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Pas encore de compte ? En créer un" }));
   fireEvent.click(screen.getByRole("button", { name: "Partenaire" }));
@@ -66,7 +73,7 @@ test("l'inscription partenaire affiche les champs adaptés et signale un doublon
   fireEvent.change(screen.getByLabelText(/IBAN \(facultatif\)/), { target: { value: "FR123456" } });
   fireEvent.click(screen.getByRole("button", { name: "Créer mon compte" }));
 
-  expect(envoyer).toHaveBeenCalledWith("/inscription", {
+  expect(inscrire).toHaveBeenCalledWith({
     role: "partenaire", nom: "Exemple", email: "partenaire@example.test",
     password: "motdepasse", telephone: "", iban: "FR123456",
   });

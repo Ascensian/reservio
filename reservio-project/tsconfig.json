@@ -14,19 +14,22 @@
     "jsx": "react-jsx",
     "incremental": true,
     "plugins": [
-      {
-        "name": "next"
-      }
+      { "name": "next" }
     ],
     "paths": {
-      "@/modules/*": ["./app/server/modules/*"],
+      "@/modules/*": ["./apps/server/app/modules/*"],
       "@/*": ["./*"]
     }
   },
   "include": [
     "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
+    "apps/server/**/*.ts",
+    "apps/server/**/*.tsx",
+    "apps/catalogue/**/*.ts",
+    "apps/catalogue/**/*.tsx",
+    "packages/**/*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     "**/*.mts"

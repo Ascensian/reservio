@@ -1,85 +1,161 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Réservio
 
-## Passerelle API
+L’application est un monorepo composé de trois applications Next.js déployables
+indépendamment :
 
-Le proxy Next.js est le point d'entrée de l'API sur `/api/*`. Il traite les
-requêtes avant les routes métier, applique CORS et ajoute `X-Request-Id` aux
-réponses ; les anciens chemins `/server/api/*` ne sont plus exposés. L'authentification et l'autorisation restent
-vérifiées dans les routes. Cette passerelle intégrée ne limite pas le débit et
-ne remplace pas un service de gateway dédié. Voir `docs/API.md`.
+- `apps/client` : interface web ; seule cette application reçoit
+  `API_GATEWAY_TARGET_URL`, l’URL de base de l’API monolithique vers laquelle
+  la passerelle relaie les appels.
+- `apps/server` : API REST et logique métier ; elle seule reçoit les secrets
+  Supabase et appelle le service Catalogue avec une URL interne et un jeton.
+- `apps/catalogue` : microservice Catalogue, propriétaire de ses données et
+  connecté à sa base PostgreSQL dédiée.
+- `packages/contracts` : types des échanges HTTP entre les applications.
+- `supabase` : schémas SQL et données de démonstration des modules restés dans
+  l’API monolithique.
 
-Pour exécuter les tests unitaires (passerelle, composants et logique métier),
-sans serveur ni base de données :
+## Architecture du client
+
+Le code du client suit une séparation en couches sous `apps/client/app/client` :
+
+- `models` : types des données et modèles de vue ; les contrats HTTP communs
+  viennent de `packages/contracts`.
+- `repositories` : transport HTTP et accès aux ressources de l’API.
+- `services` : cas d’usage, composition de données et règles de présentation
+  réutilisables.
+- `controllers` : hooks React qui orchestrent les services, chargements, erreurs
+  et actions d’écran.
+- `components` et les dossiers de pages : rendu et interactions visuelles.
+
+Le flux attendu est `page/composant → controller → service → repository → API`.
+Un composant ne fait pas d’appel réseau direct.
+
+## Développement
+
+Installer les dépendances depuis la racine `reservio-project` :
+
+```bash
+npm ci
+```
+
+Configurer `apps/server/.env.local` :
+
+```dotenv
+SUPABASE_URL=https://<projet>.supabase.co
+SUPABASE_PUBLISHABLE_KEY=<clé-publishable>
+SUPABASE_SECRET_KEY=<clé-secrète>
+CORS_ORIGINS=http://localhost:3000
+CATALOGUE_SERVICE_URL=http://localhost:3002
+CATALOGUE_SERVICE_TOKEN=replace-with-a-long-random-secret
+```
+
+Le service Catalogue utilise PostgreSQL dédié. Préparer les identifiants locaux
+et lancer son conteneur :
+
+```bash
+cp .env.example .env
+docker compose up -d catalogue-db
+```
+
+Configurer `apps/catalogue/.env.local` avec le même jeton que le serveur :
+
+```dotenv
+DATABASE_URL=postgresql://reservio_catalogue:reservio_local_dev_only@localhost:5433/reservio_catalogue
+CATALOGUE_SERVICE_TOKEN=replace-with-a-long-random-secret
+```
+
+Configurer `apps/client/.env.local` :
+
+```dotenv
+API_GATEWAY_TARGET_URL=http://localhost:3001
+```
+
+Démarrer les trois applications dans des terminaux séparés :
+
+```bash
+npm run dev:catalogue
+npm run dev:server
+npm run dev:client
+```
+
+Le service Catalogue peut aussi tourner dans Docker (image construite depuis
+`apps/catalogue/Dockerfile`, port 3002, jeton lu dans `.env`) :
+
+```bash
+docker compose up -d --build catalogue
+```
+
+Dans ce cas, ne lance pas `npm run dev:catalogue` en parallèle (même port).
+
+Le client est disponible sur `http://localhost:3000`, l’API sur
+`http://localhost:3001/api` et le microservice Catalogue sur
+`http://localhost:3002/api`. Le conteneur initialise le schéma et les offres de démonstration à sa première
+création ; pour un environnement de production, appliquer uniquement le schéma
+`apps/catalogue/database/init.sql` (sans `seed-demo.sql`). Les schémas restants de
+`supabase/schemas/` s’appliquent à Supabase. L’inscription immédiate exige également de
+désactiver « Confirm email » pour le fournisseur Email ; ce réglage est réservé
+à la démonstration, pas à une mise en production.
+
+Le client appelle ses propres routes `/api/*`. Le handler
+`apps/client/app/api/[...path]/route.ts` relaie les requêtes vers
+`API_GATEWAY_TARGET_URL`, en conservant les chemins, paramètres, cookies,
+corps et réponses du serveur monolithique. Celui-ci vérifie les sessions et
+délègue les opérations Catalogue à `apps/catalogue` avec
+`CATALOGUE_SERVICE_TOKEN`.
+
+## Déploiements séparés
+
+Chaque déploiement utilise son propre build et son propre processus :
+
+```bash
+npm run build:client
+npm run start:client
+
+npm run build:server
+npm run start:server
+
+npm run build:catalogue
+npm run start:catalogue
+```
+
+Configurer les trois projets de déploiement avec la racine `reservio-project`
+du monorepo et les commandes de build/démarrage correspondantes. Le client
+nécessite `API_GATEWAY_TARGET_URL` à l’exécution, configuré avec l’URL de base
+du serveur monolithique (sans le suffixe `/api`). Le serveur nécessite
+`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` et
+`CORS_ORIGINS`, ainsi que `CATALOGUE_SERVICE_URL` et `CATALOGUE_SERVICE_TOKEN`
+à l’exécution. Le service Catalogue nécessite `DATABASE_URL` et le même
+`CATALOGUE_SERVICE_TOKEN`. Définir `CORS_ORIGINS` sur la liste exacte des
+origines du client, séparées par des virgules. En production, utiliser un
+secret aléatoire distinct du jeton d’exemple et une base PostgreSQL privée
+avec TLS.
+
+En production, servir les applications exposées au navigateur en HTTPS. Les cookies d’auth sont
+configurés pour les requêtes cross-origin ; pour éviter les restrictions des
+navigateurs sur les cookies tiers, le client et l’API doivent idéalement rester
+sous le même domaine de site, par exemple `app.example.com` et
+`api.example.com`. Le service Catalogue n’est accessible qu’à l’API via son
+réseau privé et son jeton interservices. Les clés Supabase secrètes ne doivent
+jamais être définies dans l’environnement client.
+
+## Tests
 
 ```bash
 npm run test:unit
+npm run test:components
+npm run lint
 ```
 
-Pour lancer uniquement les tests des composants : `npm run test:components`.
-
-Pour tester la règle SQL d'annulation, utiliser uniquement une base PostgreSQL
-de test isolée avec les schémas 001, 002 et 004 déjà appliqués :
-
-```bash
-psql "$DATABASE_URL_TEST" -v ON_ERROR_STOP=1 -f tests/annulation.sql
-```
-
-## Authentification Supabase
-
-Configurer `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et
-`SUPABASE_SECRET_KEY` dans `.env.local`. La clé secrète doit rester côté serveur.
-Appliquer les schémas de `app/supabase/schemas/` et leurs règles de sécurité.
-Pour une base existante, appliquer `004_penalites_annulation.sql` dans l'éditeur
-SQL Supabase afin d'activer les nouveaux frais d'annulation.
-
-L'inscription immédiate utilise Supabase Auth : désactiver « Confirm email »
-dans les réglages du fournisseur Email sur le tableau de bord Supabase. Sans ce
-réglage, l'inscription est bloquée avant la création du compte. Sans vérification
-email, une personne peut s'inscrire avec l'adresse d'un tiers : ce mode est
-réservé à la démonstration, pas à une mise en production.
-
-Les nouveaux comptes utilisent l'identifiant de leur utilisateur Supabase Auth
-comme identifiant de profil. Les anciens profils de démonstration ne sont pas
-récupérés. Les JWT sont stockés en cookies HTTP-only ; Supabase gère les mots de
-passe. Les endpoints et leurs autorisations sont décrits dans `docs/API.md`.
-Pour tester les parcours d'authentification avec un Supabase simulé :
+Pour les tests d’authentification nécessitant les deux builds :
 
 ```bash
 npm run build
 node --test tests/auth-access.test.mjs
 ```
 
-## Getting Started
-
-First, run the development server:
+Pour tester la règle SQL d’annulation, utiliser uniquement une base PostgreSQL
+de test isolée avec les schémas 001, 002 et 004 déjà appliqués :
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+psql "$DATABASE_URL_TEST" -v ON_ERROR_STOP=1 -f tests/annulation.sql
 ```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.

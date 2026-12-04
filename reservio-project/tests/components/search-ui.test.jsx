@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import SearchBar from "../../app/client/components/searchBar";
-import { Dialogue, Reserve } from "../../app/client/components/ui";
-import { useSession } from "../../app/client/components/store";
+import SearchBar from "../../apps/client/app/client/components/searchBar";
+import { Dialogue, Reserve } from "../../apps/client/app/client/components/ui";
+import { useSession } from "../../apps/client/app/client/controllers/sessionController";
 
-vi.mock("../../app/client/components/store", () => ({ useSession: vi.fn() }));
+vi.mock("../../apps/client/app/client/controllers/sessionController", () => ({ useSession: vi.fn() }));
 
 afterEach(() => {
   cleanup();

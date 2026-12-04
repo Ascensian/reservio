@@ -1,15 +1,22 @@
 # Réservio : API REST
 
-Base URL en développement : `http://localhost:3000/api`. JSON en entrée et en sortie.
-La passerelle intégrée Next.js traite les requêtes `/api/*` avant les routes
-métier et renvoie un identifiant unique dans `X-Request-Id`. Les anciens chemins
-`/server/api/*` ne sont plus exposés.
-CORS : l'origine du front doit figurer dans `CORS_ORIGINS` (par défaut `http://localhost:5173`, le port de Vite).
+Base URL du serveur en développement : `http://localhost:3001/api`. Le client
+appelle `/api/*` sur sa propre origine (`http://localhost:3000`) ; le handler
+`apps/client/app/api/[...path]/route.ts` relaie les requêtes vers
+`API_GATEWAY_TARGET_URL` (URL de base du serveur, sans suffixe `/api`). L’API
+est déployée séparément du client dans `apps/server`. Son middleware applique
+CORS et ajoute un identifiant unique dans `X-Request-Id`. Les routes Catalogue
+de `apps/server` délèguent au microservice `apps/catalogue`, qui possède sa
+propre base PostgreSQL et exige `CATALOGUE_SERVICE_TOKEN`. Les anciens chemins
+`/server/api/*` ne sont pas exposés.
+Le serveur exige que l’origine du client figure dans `CORS_ORIGINS` (par
+défaut `http://localhost:3000`), même si le relais vers l’API est effectué
+côté serveur. Le gateway transmet les cookies HTTP-only et les réponses
+`Set-Cookie`. En production, utiliser HTTPS.
 Les routes privées vérifient la session Supabase et l'appartenance de la ressource côté serveur.
 Les modifications exigent un en-tête `Origin` correspondant à l'application ou à une origine CORS autorisée.
-Pour un front externe, les requêtes doivent inclure les cookies (`credentials: "include"`).
-Cette passerelle n'est pas un service séparé et ne fournit pas de limitation de
-débit ; la vérification des sessions et des droits reste dans les routes métier.
+La passerelle ne fournit pas de limitation de débit ; la vérification des
+sessions et des droits reste dans les routes métier.
 
 ## Erreurs
 Toutes les erreurs ont la même forme :
@@ -25,7 +32,7 @@ Toutes les erreurs ont la même forme :
 | 404 | introuvable | `CLIENT_INTROUVABLE`, `OFFRE_INDISPONIBLE`, `RESERVATION_INTROUVABLE`, `PARTENAIRE_INTROUVABLE` |
 | 409 | conflit métier | `DATES_INDISPONIBLES`, `RESERVATION_EXPIREE`, `RESERVATION_NON_PAYABLE`, `RESERVATION_NON_CONFIRMABLE`, `DEJA_REMBOURSEE`, `SEJOUR_COMMENCE`, `DOUBLON` |
 | 500 | erreur serveur | `ERREUR_INTERNE` |
-| 503 | configuration Auth ou création du profil à vérifier | `CONFIGURATION_AUTH`, `PROFIL_NON_CREE` |
+| 503 | service indisponible ou configuration Auth à vérifier | `CATALOGUE_INDISPONIBLE`, `CONFIGURATION_AUTH`, `PROFIL_NON_CREE` |
 
 Les montants sont en **euros** (nombres à 2 décimales). Les dates sont au format `AAAA-MM-JJ`.
 

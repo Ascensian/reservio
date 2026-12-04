@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import DateModal from "../../app/client/components/dateModal";
-import { ApiErreur, envoyer } from "../../app/client/lib/api";
+import DateModal from "../../apps/client/app/client/components/dateModal";
+import { ApiErreur } from "../../apps/client/app/client/models/apiError";
+import { creerReservation } from "../../apps/client/app/client/services/reservationService";
 
-vi.mock("../../app/client/lib/api", async (importOriginal) => ({
-  ...await importOriginal(),
-  envoyer: vi.fn(),
+vi.mock("../../apps/client/app/client/services/reservationService", () => ({
+  creerReservation: vi.fn(),
 }));
 
 const offre = {
@@ -24,11 +24,11 @@ beforeAll(() => {
   });
 });
 
-beforeEach(() => envoyer.mockReset());
+beforeEach(() => creerReservation.mockReset());
 afterEach(cleanup);
 
 test("un séjour exige de 1 à 30 nuits et envoie les dates choisies", async () => {
-  envoyer.mockResolvedValue({});
+  creerReservation.mockResolvedValue({});
   const onReserve = vi.fn();
   render(<DateModal offre={offre} clientId="client-1" onFermer={vi.fn()} onReserve={onReserve} />);
   const arriver = screen.getByLabelText("Arrivée");
@@ -44,7 +44,7 @@ test("un séjour exige de 1 à 30 nuits et envoie les dates choisies", async () 
   expect(screen.getByText(/30 nuits/)).toBeTruthy();
   expect(screen.getByText(/3.000,00/)).toBeTruthy();
   fireEvent.click(reserver);
-  expect(envoyer).toHaveBeenCalledWith("/reservations", {
+  expect(creerReservation).toHaveBeenCalledWith({
     clientId: "client-1", offreId: "offre-1", dateDebut: "2099-01-01", dateFin: "2099-01-31",
   });
   await waitFor(() => expect(onReserve).toHaveBeenCalledOnce());
@@ -62,7 +62,7 @@ test("le départ est décalé si l'arrivée devient postérieure", () => {
 });
 
 test("une activité n'envoie pas de date de fin et permet de réessayer après une erreur", async () => {
-  envoyer.mockRejectedValueOnce(new ApiErreur("DATES_INDISPONIBLES", "Date indisponible.", 409)).mockResolvedValueOnce({});
+  creerReservation.mockRejectedValueOnce(new ApiErreur("DATES_INDISPONIBLES", "Date indisponible.", 409)).mockResolvedValueOnce({});
   const onReserve = vi.fn();
   render(<DateModal offre={{ ...offre, type: "ACTIVITE" }} clientId="client-1" onFermer={vi.fn()} onReserve={onReserve} />);
   expect(screen.queryByLabelText("Départ")).toBeNull();
@@ -70,10 +70,10 @@ test("une activité n'envoie pas de date de fin et permet de réessayer après u
   fireEvent.click(screen.getByRole("button", { name: "Réserver" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Date indisponible.");
   expect(onReserve).not.toHaveBeenCalled();
-  expect(envoyer).toHaveBeenCalledWith("/reservations", {
+  expect(creerReservation).toHaveBeenCalledWith({
     clientId: "client-1", offreId: "offre-1", dateDebut: "2099-01-01",
   });
   fireEvent.click(screen.getByRole("button", { name: "Réserver" }));
   await waitFor(() => expect(onReserve).toHaveBeenCalledOnce());
-  expect(envoyer).toHaveBeenCalledTimes(2);
+  expect(creerReservation).toHaveBeenCalledTimes(2);
 });

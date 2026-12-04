@@ -1,0 +1,36 @@
+services:
+  catalogue-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reservio_catalogue
+      POSTGRES_USER: ${CATALOGUE_DB_USER:?Configure CATALOGUE_DB_USER in .env}
+      POSTGRES_PASSWORD: ${CATALOGUE_DB_PASSWORD:?Configure CATALOGUE_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - catalogue-data:/var/lib/postgresql/data
+      - ./apps/catalogue/database/init.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./apps/catalogue/database/seed-demo.sql:/docker-entrypoint-initdb.d/002_seed_demo.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  catalogue:
+    build:
+      context: .
+      dockerfile: apps/catalogue/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      catalogue-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${CATALOGUE_DB_USER}:${CATALOGUE_DB_PASSWORD}@catalogue-db:5432/reservio_catalogue
+      CATALOGUE_SERVICE_TOKEN: ${CATALOGUE_SERVICE_TOKEN:?Configure CATALOGUE_SERVICE_TOKEN in .env}
+    ports:
+      - "127.0.0.1:3002:3002"
+
+volumes:
+  catalogue-data:

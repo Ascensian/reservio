@@ -1,0 +1,27 @@
+-- Partenaires : 1111… = Gîtes du Vercors (hébergements), 2222… = Breizh Aventures (activités).
+INSERT INTO offres (id, partenaire_id, type_offre, titre, ville, prix_nuit_ou_unite, actif) VALUES
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Chalet familial avec vue', 'Villard-de-Lans', 140.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Studio cosy au pied des pistes', 'Autrans', 65.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000003', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Sortie kayak guidée', 'Saint-Malo', 45.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Gîte de charme en pleine nature', 'Lans-en-Vercors', 95.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Appartement 4 personnes centre village', 'Villard-de-Lans', 110.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000006', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Cabane perchée avec spa', 'Corrençon-en-Vercors', 185.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000007', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Ferme rénovée pour groupes', 'Saint-Nizier-du-Moucherotte', 220.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000008', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Chambre d’hôtes petit-déjeuner inclus', 'Grenoble', 80.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000009', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Loft design près de la gare', 'Grenoble', 105.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000010', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Maison de pêcheur face à la mer', 'Saint-Malo', 150.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000011', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Studio intra-muros', 'Saint-Malo', 90.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000012', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Villa avec piscine', 'Annecy', 260.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000013', '11111111-1111-1111-1111-111111111111', 'HEBERGEMENT', 'Chalet d’alpage (fermé pour travaux)', 'Autrans', 120.00, FALSE),
+  ('aaaaaaaa-0000-0000-0000-000000000014', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Initiation au surf', 'Lacanau', 55.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000015', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Randonnée en kayak de mer', 'Saint-Malo', 60.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000016', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Balade en voilier traditionnel', 'Saint-Malo', 75.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000017', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Pêche à pied et dégustation', 'Cancale', 35.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000018', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Randonnée raquettes à neige', 'Villard-de-Lans', 30.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000019', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Descente en canyoning', 'Autrans', 70.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000020', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Parapente biplace', 'Annecy', 95.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000021', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Visite guidée de la vieille ville', 'Grenoble', 15.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000022', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Cours de cuisine du terroir', 'Grenoble', 65.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000023', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Location de vélos électriques', 'Annecy', 40.00, TRUE),
+  ('aaaaaaaa-0000-0000-0000-000000000024', '22222222-2222-2222-2222-222222222222', 'ACTIVITE', 'Excursion en char à voile (annulée)', 'Lacanau', 50.00, FALSE)
+ON CONFLICT (id) DO NOTHING;

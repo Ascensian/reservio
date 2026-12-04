@@ -1,12 +1,12 @@
 # Réservio V1 : spécifications
 
-Plateforme de réservation de séjours : hébergements et activités. Le backend est une application **Next.js** qui expose une **API REST** ; le front responsive (React, dossier `app/client`) est dans le même projet et passe uniquement par cette API (voir `docs/API.md`). Les données sont stockées dans **Supabase (PostgreSQL)**.
+Plateforme de réservation de séjours : hébergements et activités. Le front, l’API REST et le microservice Catalogue sont trois applications **Next.js** indépendantes, dans `apps/client`, `apps/server` et `apps/catalogue`. Le client communique avec l’API (voir `docs/API.md`), qui délègue le catalogue au microservice. Les contrats HTTP sont partagés depuis `packages/contracts`. Les autres modules utilisent **Supabase (PostgreSQL)** ; Catalogue possède une base PostgreSQL dédiée.
 
-L'architecture suit la **vue logique C4 niveau 3** : six modules dans une seule application (monolithe modulaire).
+L'architecture conserve un monolithe modulaire pour les modules métier hors Catalogue et extrait Catalogue comme premier microservice.
 
-> **Règle du jour 5 :** aucun module n'accède aux tables ni aux classes internes d'un autre.
-> - En base : **un schéma PostgreSQL par module**, sans clé étrangère entre schémas.
-> - Dans le code : `modules/<module>/internal.ts` est privé, `index.ts` est l'interface publique. Une règle ESLint bloque tout import interdit, et seul `modules/shared/db.ts` peut importer le client Supabase.
+> - Aucun module ne lit les tables ni les classes internes d'un autre.
+> - Les modules monolithiques utilisent un schéma Supabase par module, sans clé étrangère entre schémas. Le microservice Catalogue possède sa propre base PostgreSQL.
+> - Dans le code : `modules/<module>/internal.ts` est privé et `index.ts` est l'interface publique. L’API appelle Catalogue par HTTP avec un jeton interservices ; aucune connexion directe à sa base.
 
 ## 1. Règles métier
 
@@ -24,8 +24,8 @@ L'architecture suit la **vue logique C4 niveau 3** : six modules dans une seule 
 
 | Lien | Type | Contrat (code) |
 |---|---|---|
-| Partenaires → Catalogue | appel d'interface | `catalogue.publierOffre()`, `desactiverOffre()` |
-| Réservation → Catalogue | appel d'interface | `catalogue.lireOffreReservable()` |
+| API / Partenaires → Catalogue | HTTP interservices | Routes `/api/offres` et `/api/partenaires/{id}/offres`, authentifiées par `CATALOGUE_SERVICE_TOKEN` |
+| Réservation → Catalogue | client HTTP interne | `catalogue.lireOffreReservable()` |
 | Réservation → Paiement | via un port | `PaiementPort` (défini par Réservation, implémenté par Paiement) |
 | Réservation ⇢ Notifications, Paiement, Clients | événement | `ReservationConfirmee`, `ReservationAnnulee` |
 | Paiement → Partenaires | appel d'interface *(ajout)* | `partenaires.lireTauxCommission()` (R5) |
@@ -37,8 +37,8 @@ Les deux liens marqués *(ajout)* ne figurent pas sur le schéma V1. Ils découl
 
 ## 3. Modules
 
-### Catalogue (`catalogue.offres`)
-Offres de type `HEBERGEMENT` (prix par nuit) ou `ACTIVITE` (prix par unité). Une offre retirée passe à `actif = false` (elle n'est jamais supprimée, pour l'historique). Recherche par ville et par type.
+### Catalogue (`apps/catalogue`, PostgreSQL dédié)
+Offres de type `HEBERGEMENT` (prix par nuit) ou `ACTIVITE` (prix par unité). Une offre retirée passe à `actif = false` (elle n'est jamais supprimée, pour l'historique). Recherche par ville et par type. Le schéma est défini dans `apps/catalogue/database/init.sql`, et les offres de démonstration dans `apps/catalogue/database/seed-demo.sql`; Compose les applique à la première initialisation du conteneur `catalogue-db`.
 
 ### Partenaires (`partenaires.comptes`)
 Inscription avec raison sociale, email unique et IBAN (stocké masqué : `FR76 **** 1234`). Publication et retrait d'offres via le Catalogue. Taux de commission de 15 % par défaut (R5).
@@ -73,7 +73,7 @@ EN_ATTENTE ──paiement réussi──▶ CONFIRMEE ──annulation──▶ A
 |---|---|
 | Unicité stricte des réservations (R1) | contrainte UNIQUE en base, transaction SQL : aucune double réservation, même avec deux requêtes simultanées |
 | Recherche rapide (lectures 100:1, p95 < 2 s) | index `(ville, actif)` |
-| Sécurité | RLS activé sans aucune policy ; seule la clé secrète du serveur (service_role) accède aux données. Le front Vue n'a jamais accès direct à la base |
+| Sécurité | Supabase : RLS activé sans policy ; seul le serveur accède aux données. Catalogue : base privée, API protégée par `CATALOGUE_SERVICE_TOKEN`. Le client n'accède jamais directement aux bases |
 | Remplaçabilité des systèmes externes | adaptateurs câblés dans `modules/bootstrap.ts` (Stripe et Brevo à brancher) |
 
 ## 5. Limites connues de la V1

@@ -1,9 +1,9 @@
 import { expect, test, vi } from "vitest";
-import { debutSejour } from "../../app/client/lib/format";
-import { creerPaiementAdapter } from "../../app/server/modules/paiement";
-import { reversementsRepo, transactionsRepo } from "../../app/server/modules/paiement/internal";
+import { debutSejour } from "../../apps/client/app/client/lib/format";
+import { creerPaiementAdapter } from "../../apps/server/app/modules/paiement";
+import { reversementsRepo, transactionsRepo } from "../../apps/server/app/modules/paiement/internal";
 
-vi.mock("../../app/server/modules/paiement/internal", () => ({
+vi.mock("../../apps/server/app/modules/paiement/internal", () => ({
   transactionsRepo: { parReservation: vi.fn(), maj: vi.fn() },
   reversementsRepo: { parReservation: vi.fn(), maj: vi.fn(), supprimer: vi.fn() },
 }));
